@@ -94,6 +94,7 @@ export const ALL_MENU_ITEMS = [
   { id: "store-schedule", label: "店家排休", icon: Store },
   { id: "therapist-manager", label: "管師帳號", icon: Users, roles: ["director", "trainer", "manager"], requiresTherapistModule: true },
   { id: "smart-forecast", label: "智慧推估", icon: Sparkles },
+  { id: "activity-plans", label: "活動方案", icon: ClipboardCheck },
   { id: "settings", label: "系統設定", icon: Settings },
 ];
 

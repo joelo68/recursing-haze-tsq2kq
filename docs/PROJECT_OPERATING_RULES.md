@@ -56,6 +56,52 @@ Git diff / Git history / Production tag
 
 ---
 
+# 2A. Development Workflow & Source Reference
+
+本節補充長期開發協作與安全 Source Reference 規則；它不取代 `CURRENT_STATE.md`，也不把候選、快照或本機驗證描述成 Production。
+
+## Source of Truth 優先順序
+
+每次工作以以下順序判定目前事實：
+
+```text
+本次經 Owner 確認的最新正式 Source
+→ 已驗證的 Production Identity／CURRENT_STATE
+→ Google Drive 唯一 CHATGPT_PROJECT_HANDOFF.md（未部署工作狀態）
+→ 對應版本的 Google Drive Source Reference
+→ Git／Regression／Documentation 證據
+→ 舊聊天與 AI 記憶
+```
+
+Production 與 Candidate 狀態必須分開保存，彼此不得覆蓋。Google Drive Source Reference 是安全、唯讀的參考副本，不是 Firestore 業務資料庫、可直接部署 Source，也不會因名稱較新或 `main` 較新而自動成為最新正式 Source。
+
+## 修改與驗證紀律
+
+- 修改任何 Runtime 前，先確認本次最新正式檔案與真正負責功能的上游責任層；不得依遮罩快照、舊記憶或跨版本拼接直接修改。
+- 優先保留原有完整 SaaS 的本機開發流程。不得因使用 ChatGPT 或 Codex 而強制改造成新的 Demo Login、Identity Bridge 或 Emulator-only 流程。
+- 本機可依既有系統設計連接正式 Firebase，但每次 Production 存取都需當次授權；登入或唯讀權限不等於業務資料寫入授權。高風險測試必須隔離或事先明確核准。
+- 新對話只補查變更範圍、失效證據與新增風險；不得重跑已有有效證據的全面 Audit、Inventory、Build 或 Regression。
+- 每次修改依實際範圍執行 syntax、targeted regression 與必要 build；未執行的檢查不得標記 PASS。
+- Git Push、Build、Deploy、版本發布標記與 `PRODUCTION CONFIRMED` 是不同狀態。不得自動 Commit／Push／Deploy、提高版本號或存取正式業務資料。
+
+## Source Reference 與 Release Closeout
+
+- Google Drive Snapshot 必須版本化、可追溯、不可覆寫，記錄來源路徑、Git branch／commit、dirty state、SHA、建立時間、安全遮罩與驗證狀態。
+- Snapshot 類型使用 `LOCAL_REFERENCE`、`CANDIDATE`、`DEPLOYED_UNCONFIRMED` 與 `PRODUCTION_CONFIRMED`。只有可驗證的 Production Confirmation evidence 才能使用最後一種。
+- 每次正式部署且完成 Production Confirmation 後，安全 Source Reference 更新是 Release Closeout 必做步驟；此規則不得阻擋或自行觸發正式部署。
+- Snapshot 只保存必要 Source、設定、架構與測試檔案的安全副本；不得含 node_modules、dist、.git、log/cache、Emulator 資料、備份、正式資料匯出、.env、金鑰、Token、憑證、Service Account、個資或 symlink。
+
+## 狀態用語
+
+永遠明確區分：
+
+```text
+IMPLEMENTED
+VALIDATED
+DEPLOYED
+PRODUCTION CONFIRMED
+```
+
 # 3. 開工前固定檢查
 
 每次程式工作開始前，先回答：

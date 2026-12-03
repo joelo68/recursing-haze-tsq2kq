@@ -33,6 +33,38 @@ Git History / Production Tag
 
 ---
 
+## 1A. 新對話固定啟動順序
+
+先讀取 Google Drive 唯一未部署工作交接檔：
+
+```text
+DRCYJ_SAAS_HANDOFF/CHATGPT_PROJECT_HANDOFF.md
+```
+
+再依序：
+
+```text
+1. docs/PROJECT_OPERATING_RULES.md
+2. 本檔 docs/AI_START_HERE.md
+3. 依需要確認 docs/CURRENT_STATE.md
+4. 確認 Handoff 的下一個唯一任務
+5. 依本次功能定向查閱 Google Drive Source Reference
+6. 修改前另行確認本次最新正式 Source
+7. 只補查缺少或失效的證據
+```
+
+Google Drive Handoff 是未部署工作進度，不是 Production `CURRENT_STATE`。Google Drive Source Reference 是唯讀參考，不能因快照較新而認定為正式 Source。
+
+若 Google Drive 無法連線或唯一 Handoff 無法讀取：標記 `BLOCKED`；不得假裝已讀取最新狀態，也不得改用舊記憶直接修改。
+
+可供 Owner 放入 ChatGPT Project Instructions 的最短啟動提示詞：
+
+```text
+先讀取唯一 DRCYJ Google Drive Handoff，再遵守 PROJECT_OPERATING_RULES；依 Handoff 的唯一任務定向讀取 Source Reference，修改前確認最新正式 Source。Production、Candidate、Snapshot 與 CURRENT_STATE 不可互相取代；只驗證變更範圍及失效證據。
+```
+
+---
+
 # 2. 接手後第一步
 
 任何新對話、新 AI、新工程師，先依序閱讀：

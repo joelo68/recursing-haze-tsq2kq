@@ -486,7 +486,25 @@ service cloud.firestore {
         && collectionName != 'projection_context'
         && collectionName != 'current_store_month_reports'
         && collectionName != 'current_store_month_reports_status'
+        && collectionName != 'daily_report_write_audits'
+        && collectionName != 'activity_sales'
         && collectionName != 'settings';
+    }
+
+    // Store daily-report writer Phase A: private transactional audit is backend-only.
+    // Existing daily_reports direct-writer rules are deliberately NOT changed here.
+    match /brands/{brandId}/daily_report_write_audits/{document=**} {
+      allow read, write: if false;
+    }
+    match /artifacts/{appId}/public/data/daily_report_write_audits/{document=**} {
+      allow read, write: if false;
+    }
+
+    // Activity Sales V1 authority boundary: Browser/Client SDK access is denied.
+    // Any future DTO read or mutation must be performed by a server authority
+    // that independently verifies Application Identity, trusted device and scope.
+    match /brands/{brandId}/activity_sales/{document=**} {
+      allow read, write: if false;
     }
 
     match /artifacts/{appId}/public/data/{collectionName}/{document=**} {
@@ -512,7 +530,14 @@ service cloud.firestore {
         && collectionName != 'projection_context'
         && collectionName != 'current_store_month_reports'
         && collectionName != 'current_store_month_reports_status'
+        && collectionName != 'daily_report_write_audits'
+        && collectionName != 'activity_sales'
         && collectionName != 'global_settings';
+    }
+
+    // CYJ legacy equivalent of the Activity Sales V1 authority boundary.
+    match /artifacts/{appId}/public/data/activity_sales/{document=**} {
+      allow read, write: if false;
     }
 
     // 其他既有根集合屬全域相容 surface：至少必須是正式 Application Identity。

@@ -3,6 +3,7 @@
 /* eslint-disable react-hooks/exhaustive-deps */
 /* eslint-disable no-unused-vars */
 
+import { resolveActivityPlanEffectiveActions } from "./utils/activitySalesEffectiveActions.mjs";
 import React, {
   useState,
   useEffect,
@@ -15,7 +16,7 @@ import React, {
 } from "react";
 
 import {
-  app, auth, db, appId } from "./config/firebase"; import { onAuthStateChanged, signInAnonymously, signInWithCustomToken, signOut } from "firebase/auth"; import { collection, addDoc, deleteDoc, updateDoc, doc, getDoc, onSnapshot, serverTimestamp, setDoc, query, orderBy, limit, deleteField, where, increment, getDocs } from "firebase/firestore"; import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, Legend, ResponsiveContainer, LineChart, Line, ComposedChart, Area, Cell, PieChart, Pie } from "recharts"; import {    LayoutDashboard, Upload, TrendingUp, Map as MapIcon, Settings, ClipboardCheck, Menu, Search, Filter, Trash2, Save, Plus, DollarSign, Target, Users, Award, Loader2, FileText, AlertCircle, CheckCircle, User, Store, Lock, LogOut, FileWarning, Edit2, CheckSquare, X, Download, ChevronLeft, ChevronRight, Activity, Sparkles, ChevronDown, Heart, Coffee, Shield, WifiOff, ShoppingBag, CreditCard, Smartphone, Monitor, Bell, Clock, Music, ShieldAlert, Calendar
+  app, auth, db, appId, isLocalEmulatorMode } from "./config/firebase"; import { onAuthStateChanged, signInAnonymously, signInWithCustomToken, signOut } from "firebase/auth"; import { collection, addDoc, deleteDoc, updateDoc, doc, getDoc, onSnapshot, serverTimestamp, setDoc, query, orderBy, limit, deleteField, where, increment, getDocs } from "firebase/firestore"; import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, Legend, ResponsiveContainer, LineChart, Line, ComposedChart, Area, Cell, PieChart, Pie } from "recharts"; import {    LayoutDashboard, Upload, TrendingUp, Map as MapIcon, Settings, ClipboardCheck, Menu, Search, Filter, Trash2, Save, Plus, DollarSign, Target, Users, Award, Loader2, FileText, AlertCircle, CheckCircle, User, Store, Lock, LogOut, FileWarning, Edit2, CheckSquare, X, Download, ChevronLeft, ChevronRight, Activity, Sparkles, ChevronDown, Heart, Coffee, Shield, WifiOff, ShoppingBag, CreditCard, Smartphone, Monitor, Bell, Clock, Music, ShieldAlert, Calendar
 } from "lucide-react";
 
 import { ROLES, ALL_MENU_ITEMS, DEFAULT_REGIONAL_MANAGERS, DEFAULT_PERMISSIONS, getRoleLabel } from "./constants/index";
@@ -60,26 +61,52 @@ import { fetchPublishedReleaseIdentity, getLoadedEntryAsset } from "./utils/rele
 // ==========================================
 // ★ 系統核心版本號 (終極動態快取版)
 // ==========================================
-const CURRENT_APP_VERSION = "3.6.2";
-const LOGIN_LOCATION_ENDPOINT = "https://resolveloginlocation-hyhcwrnyaa-uc.a.run.app";
-const DEVICE_ACCESS_ENDPOINT = "https://us-central1-cyjsituation-analysis.cloudfunctions.net/checkDeviceAccess";
-const LOGIN_DIRECTORY_ENDPOINT = "https://us-central1-cyjsituation-analysis.cloudfunctions.net/getApplicationLoginDirectory";
-const CHANGE_APPLICATION_PASSWORD_ENDPOINT = "https://us-central1-cyjsituation-analysis.cloudfunctions.net/changeApplicationPassword";
-const MANAGE_APPLICATION_ACCOUNT_ENDPOINT = "https://us-central1-cyjsituation-analysis.cloudfunctions.net/manageApplicationAccount";
-const MANAGE_MANAGER_ORGANIZATION_ENDPOINT = "https://us-central1-cyjsituation-analysis.cloudfunctions.net/manageManagerOrganization";
-const MANAGE_MANAGEMENT_DELEGATION_ENDPOINT = "https://us-central1-cyjsituation-analysis.cloudfunctions.net/manageManagementDelegation";
-const THERAPIST_MASTER_ENDPOINT = "https://us-central1-cyjsituation-analysis.cloudfunctions.net/manageTherapistMaster";
-const DEVICE_APPROVAL_REVIEW_ENDPOINT = "https://us-central1-cyjsituation-analysis.cloudfunctions.net/reviewDeviceApproval";
-const DEVICE_MANAGEMENT_ENDPOINT = "https://us-central1-cyjsituation-analysis.cloudfunctions.net/manageAccountDevice";
-const DEVICE_EMERGENCY_ENDPOINT = "https://us-central1-cyjsituation-analysis.cloudfunctions.net/emergencyUnblockDevice";
-const LOGIN_SECURITY_EVENT_ENDPOINT = "https://us-central1-cyjsituation-analysis.cloudfunctions.net/reportLoginSecurityEvent";
-const TELEGRAM_SECURITY_CONFIG_ENDPOINT = "https://us-central1-cyjsituation-analysis.cloudfunctions.net/updateTelegramSecurityAlertConfig";
-const SYSTEM_EXCLUSION_ENDPOINT = "https://us-central1-cyjsituation-analysis.cloudfunctions.net/manageSystemExclusions";
-const STORE_LIFECYCLE_ENDPOINT = "https://us-central1-cyjsituation-analysis.cloudfunctions.net/manageStoreLifecycle";
-const MODULE_PERMISSIONS_ENDPOINT = "https://us-central1-cyjsituation-analysis.cloudfunctions.net/manageModulePermissions";
-const ADMINISTRATIVE_SETTINGS_ENDPOINT = "https://us-central1-cyjsituation-analysis.cloudfunctions.net/manageAdministrativeSetting";
-const PROJECTION_CONTEXT_ENDPOINT = "https://us-central1-cyjsituation-analysis.cloudfunctions.net/manageProjectionContext";
-const PRODUCTION_OBSERVABILITY_ENDPOINT = "https://us-central1-cyjsituation-analysis.cloudfunctions.net/getProductionHealthSnapshot";
+const CURRENT_APP_VERSION = "3.7.0";
+const LOCAL_EMULATOR_FUNCTION_ORIGIN = "http://127.0.0.1:5001/demo-drcyj-activity-sales/us-central1";
+const LOCAL_EMULATOR_FUNCTIONS = new Set([
+  "checkDeviceAccess",
+  "getApplicationLoginDirectory",
+  "manageModulePermissions",
+  "manageActivityPlan",
+  "manageActivityQuantity",
+  "manageActivityPerformance",
+  "manageActivityPersonal",
+  "manageStoreDailyReport",
+]);
+const resolveFunctionsEndpoint = (functionName) => {
+  if (isLocalEmulatorMode) {
+    return LOCAL_EMULATOR_FUNCTIONS.has(functionName)
+      ? `${LOCAL_EMULATOR_FUNCTION_ORIGIN}/${functionName}`
+      : `http://127.0.0.1:1/drcyj-local-emulator-disabled/${functionName}`;
+  }
+  return `https://us-central1-cyjsituation-analysis.cloudfunctions.net/${functionName}`;
+};
+const LOGIN_LOCATION_ENDPOINT = isLocalEmulatorMode ? "" : "https://resolveloginlocation-hyhcwrnyaa-uc.a.run.app";
+const DEVICE_ACCESS_ENDPOINT = resolveFunctionsEndpoint("checkDeviceAccess");
+const LOGIN_DIRECTORY_ENDPOINT = resolveFunctionsEndpoint("getApplicationLoginDirectory");
+const CHANGE_APPLICATION_PASSWORD_ENDPOINT = resolveFunctionsEndpoint("changeApplicationPassword");
+const MANAGE_APPLICATION_ACCOUNT_ENDPOINT = resolveFunctionsEndpoint("manageApplicationAccount");
+const MANAGE_MANAGER_ORGANIZATION_ENDPOINT = resolveFunctionsEndpoint("manageManagerOrganization");
+const MANAGE_MANAGEMENT_DELEGATION_ENDPOINT = resolveFunctionsEndpoint("manageManagementDelegation");
+const THERAPIST_MASTER_ENDPOINT = resolveFunctionsEndpoint("manageTherapistMaster");
+const DEVICE_APPROVAL_REVIEW_ENDPOINT = resolveFunctionsEndpoint("reviewDeviceApproval");
+const DEVICE_MANAGEMENT_ENDPOINT = resolveFunctionsEndpoint("manageAccountDevice");
+const DEVICE_EMERGENCY_ENDPOINT = resolveFunctionsEndpoint("emergencyUnblockDevice");
+const LOGIN_SECURITY_EVENT_ENDPOINT = resolveFunctionsEndpoint("reportLoginSecurityEvent");
+const TELEGRAM_SECURITY_CONFIG_ENDPOINT = resolveFunctionsEndpoint("updateTelegramSecurityAlertConfig");
+const SYSTEM_EXCLUSION_ENDPOINT = resolveFunctionsEndpoint("manageSystemExclusions");
+const STORE_LIFECYCLE_ENDPOINT = resolveFunctionsEndpoint("manageStoreLifecycle");
+const MODULE_PERMISSIONS_ENDPOINT = resolveFunctionsEndpoint("manageModulePermissions");
+const ACTIVITY_PLAN_ENDPOINT = !isLocalEmulatorMode && import.meta.env.DEV && window.location.hostname === "localhost" && window.location.port === "5173" ? "http://127.0.0.1:5198/manageActivityPlan" : resolveFunctionsEndpoint("manageActivityPlan");
+const ACTIVITY_QUANTITY_ENDPOINT = !isLocalEmulatorMode && import.meta.env.DEV && window.location.hostname === "localhost" && window.location.port === "5173" ? "http://127.0.0.1:5198/manageActivityQuantity" : resolveFunctionsEndpoint("manageActivityQuantity");
+const ACTIVITY_PERFORMANCE_ENDPOINT = !isLocalEmulatorMode && import.meta.env.DEV && window.location.hostname === "localhost" && window.location.port === "5173"
+  ? "http://127.0.0.1:5199/manageActivityPerformance"
+  : resolveFunctionsEndpoint("manageActivityPerformance");
+const ACTIVITY_PERSONAL_ENDPOINT = !isLocalEmulatorMode && import.meta.env.DEV && window.location.hostname === "localhost" && window.location.port === "5173" ? "http://127.0.0.1:5198/manageActivityPersonal" : resolveFunctionsEndpoint("manageActivityPersonal");
+const STORE_DAILY_REPORT_ENDPOINT = resolveFunctionsEndpoint("manageStoreDailyReport");
+const ADMINISTRATIVE_SETTINGS_ENDPOINT = resolveFunctionsEndpoint("manageAdministrativeSetting");
+const PROJECTION_CONTEXT_ENDPOINT = resolveFunctionsEndpoint("manageProjectionContext");
+const PRODUCTION_OBSERVABILITY_ENDPOINT = resolveFunctionsEndpoint("getProductionHealthSnapshot");
 
 
 const isNewerVersion = (local, remote) => {
@@ -136,7 +163,147 @@ const StoreScheduleView = lazyWithRetry(() => import("./components/StoreSchedule
 const NotificationManager = lazyWithRetry(() => import("./components/NotificationManager"));
 const SmartForecastView = lazyWithRetry(() => import("./components/SmartForecastView"));
 const TherapistManagerView = lazyWithRetry(() => import("./components/TherapistManagerView"));
+const ActivityPlanView = lazyWithRetry(() => import("./components/ActivityPlanView"));
 
+
+// Page entry is a UI-only allowance for a verified highest manager. It never
+// grants Activity data access; that remains in evaluateActivityPermissionAccess.
+export function evaluateActivityPageEntryAccess({
+  currentBrandId,
+  userRole,
+  sessionIdentity,
+  permissions,
+} = {}) {
+  const brandId = String(currentBrandId || "").trim().toLowerCase();
+  const roleId = String(userRole || "").trim().toLowerCase();
+  const identity = sessionIdentity || {};
+  const identityBrandId = String(identity.brandId || "").trim().toLowerCase();
+  const identityRoleId = String(identity.roleId || "").trim().toLowerCase();
+  const verifiedSession = Boolean(String(identity.uid || "").trim() && String(identity.accountId || "").trim());
+  if (!verifiedSession || brandId !== identityBrandId || roleId !== identityRoleId) return false;
+  const verifiedHighestManager = roleId === "director" && (identity.isMasterCredential === true || String(identity.directorLevel || "").trim() === "super_admin");
+  return verifiedHighestManager;
+}
+
+// A new module evaluation gets a new epoch, so Fast Refresh cannot reuse an
+// older ready snapshot without another successful authority read.
+const ACTIVITY_PERMISSION_RUNTIME_EPOCH = Symbol("activity-permission-runtime");
+
+// Activity grants are valid only for the exact identity/brand/role snapshot that
+// loaded them. Keeping this pure makes the render-time deny decision testable.
+export function evaluateActivityPermissionAccess({
+  action = "view",
+  permissions,
+  readiness,
+  currentBrandId,
+  userRole,
+  sessionIdentity,
+  runtimeEpoch,
+} = {}) {
+  const brandId = String(currentBrandId || "").trim().toLowerCase();
+  const roleId = String(userRole || "").trim().toLowerCase();
+  const identity = sessionIdentity || {};
+  const identityBrandId = String(identity.brandId || "").trim().toLowerCase();
+  const identityRoleId = String(identity.roleId || "").trim().toLowerCase();
+  const accountId = String(identity.accountId || "").trim();
+  const uid = String(identity.uid || "").trim();
+  const principalKey = uid && accountId && identityBrandId && identityRoleId
+    ? `${uid}:${identityBrandId}:${identityRoleId}:${accountId}`
+    : "";
+  if (!new Set(["director", "trainer", "manager", "store", "therapist"]).has(roleId) || !new Set(["view", "create", "edit", "publish", "changeTarget", "changeStores", "extend", "terminate", "close", "approveCloseRevision"]).has(action) || !brandId || !roleId || !principalKey) return false;
+  if (identityBrandId !== brandId || identityRoleId !== roleId) return false;
+  if (readiness?.status !== "ready" || readiness?.brandId !== brandId || readiness?.roleId !== roleId || readiness?.principalKey !== principalKey || readiness?.runtimeEpoch !== runtimeEpoch) return false;
+  return resolveActivityPlanEffectiveActions(permissions, roleId, identity).includes(action);
+}
+
+// This is a local-development observability aid only. It deliberately expands
+// the exact deny order above without changing the authorization decision.
+const ACTIVITY_PERMISSION_DIAGNOSTIC_ACTION_IDS = new Set([
+  "view", "create", "edit", "submit", "approve", "publish", "changeTarget",
+  "changeStores", "extend", "terminate", "close", "approveCloseRevision",
+]);
+
+export function isLocalActivityPermissionDiagnosticEnabled({
+  isDev = false,
+  hostname = "",
+  diagnosticSwitch = "",
+  sessionDiagnosticSwitch = "",
+} = {}) {
+  return isDev === true
+    && new Set(["localhost", "127.0.0.1"]).has(String(hostname || "").trim().toLowerCase())
+    && [diagnosticSwitch, sessionDiagnosticSwitch].some((value) => String(value || "").trim() === "1");
+}
+
+export function inspectActivityPermissionGate({
+  permissions,
+  readiness,
+  permissionContext,
+  currentBrandId,
+  userRole,
+  sessionIdentity,
+  runtimeEpoch,
+} = {}) {
+  const brandId = String(currentBrandId || "").trim().toLowerCase();
+  const roleId = String(userRole || "").trim().toLowerCase();
+  const identity = sessionIdentity || {};
+  const identityBrandId = String(identity.brandId || "").trim().toLowerCase();
+  const identityRoleId = String(identity.roleId || "").trim().toLowerCase();
+  const accountId = String(identity.accountId || "").trim();
+  const uid = String(identity.uid || "").trim();
+  const principalKey = uid && accountId && identityBrandId && identityRoleId
+    ? `${uid}:${identityBrandId}:${identityRoleId}:${accountId}`
+    : "";
+  const normalizedDirectorActionIds = [...new Set((Array.isArray(permissions?.activitySalesActionsByRole?.director)
+    ? permissions.activitySalesActionsByRole.director
+    : [])
+    .filter((actionId) => typeof actionId === "string" && ACTIVITY_PERMISSION_DIAGNOSTIC_ACTION_IDS.has(actionId.trim()))
+    .map((actionId) => actionId.trim()))].sort();
+  const supportedRole = new Set(["director", "trainer", "manager", "store", "therapist"]).has(roleId);
+  const hasVerifiedPrincipal = Boolean(brandId && roleId && principalKey);
+  const identityBrandMatch = identityBrandId === brandId;
+  const identityRoleMatch = identityRoleId === roleId;
+  const readinessBrandMatch = readiness?.brandId === brandId;
+  const readinessRoleMatch = readiness?.roleId === roleId;
+  const principalMatch = readiness?.principalKey === principalKey;
+  const epochMatch = readiness?.runtimeEpoch === runtimeEpoch;
+  const readinessStatus = String(readiness?.status || "unknown");
+  let failClosedReason = "UNKNOWN";
+  if (!supportedRole || !hasVerifiedPrincipal) failClosedReason = "UNKNOWN";
+  else if (!identityBrandMatch) failClosedReason = "BRAND_MISMATCH";
+  else if (!identityRoleMatch) failClosedReason = "ROLE_MISMATCH";
+  else if (readinessStatus !== "ready") failClosedReason = "READINESS_NOT_READY";
+  else if (!readinessBrandMatch) failClosedReason = "BRAND_MISMATCH";
+  else if (!readinessRoleMatch) failClosedReason = "ROLE_MISMATCH";
+  else if (!principalMatch) failClosedReason = "PRINCIPAL_MISMATCH";
+  else if (!epochMatch) failClosedReason = "EPOCH_MISMATCH";
+  else if (!evaluateActivityPermissionAccess({ action: "view", permissions, readiness, currentBrandId, userRole, sessionIdentity, runtimeEpoch })) failClosedReason = "VIEW_NOT_AUTHORIZED";
+  else failClosedReason = "VIEW_ALLOWED";
+  return {
+    currentBrand: brandId || "unknown",
+    canonicalRole: roleId || "other",
+    permissionRevision: Number.isFinite(Number(permissionContext?.revision)) ? Number(permissionContext.revision) : null,
+    readinessStatus,
+    brandMatch: identityBrandMatch && readinessBrandMatch,
+    roleMatch: identityRoleMatch && readinessRoleMatch,
+    principalMatch,
+    epochMatch,
+    normalizedDirectorActionIds,
+    rawDirectorActionIds: "RAW_UNAVAILABLE",
+    directorView: normalizedDirectorActionIds.includes("view"),
+    canUseActivityView: evaluateActivityPermissionAccess({
+      action: "view", permissions, readiness, currentBrandId, userRole, sessionIdentity, runtimeEpoch,
+    }),
+    failClosedReason,
+  };
+}
+
+const activityPermissionPrincipalKey = (identity = {}) => {
+  const uid = String(identity?.uid || "").trim();
+  const brandId = String(identity?.brandId || "").trim().toLowerCase();
+  const roleId = String(identity?.roleId || "").trim().toLowerCase();
+  const accountId = String(identity?.accountId || "").trim();
+  return uid && brandId && roleId && accountId ? `${uid}:${brandId}:${roleId}:${accountId}` : "";
+};
 
 const removeUndefinedDeep = (value) => {
   if (Array.isArray(value)) {
@@ -581,6 +748,36 @@ export default function App() {
   // 這個 ref 只保留非敏感 application identity metadata，不保存 token。
   const applicationSessionIdentityRef = useRef(null);
   const [applicationSessionIdentity, setApplicationSessionIdentity] = useState(null);
+  // Reload restoration is deliberately staged.  Claims are verified first, then
+  // the existing authority reader must succeed before the role shell is shown.
+  // Neither a password nor a Custom Token is retained here.
+  const applicationSessionRestoreRequestRef = useRef(0);
+  // One in-memory owner for interactive Custom Token login.  It exists before
+  // signInWithCustomToken so the Auth observer can distinguish that flow from
+  // a genuine persisted-session restoration without storing secrets.
+  const interactiveLoginAttemptRef = useRef({ epoch: 0, current: null, retiredUids: new Set() });
+  const bootstrapAuthInFlightRef = useRef(false);
+  const [pendingApplicationSessionRestore, setPendingApplicationSessionRestore] = useState(null);
+  const activityPermissionRequestRef = useRef(0);
+  // Permissions are brand- and verified-principal-scoped. This publication
+  // epoch prevents a late read/save response from replacing a newer context.
+  const permissionPublicationEpochRef = useRef(0);
+  const [permissionContext, setPermissionContext] = useState({
+    status: "unready",
+    brandId: "",
+    principalKey: "",
+    requestEpoch: 0,
+    requestType: "",
+    revision: 0,
+  });
+  const [activityPermissionReadiness, setActivityPermissionReadiness] = useState({
+    status: "unready",
+    brandId: "",
+    roleId: "",
+    principalKey: "",
+    runtimeEpoch: ACTIVITY_PERMISSION_RUNTIME_EPOCH,
+  });
+  const permissionAuthorityRevisionRef = useRef({ brandId: "", principalKey: "", revision: 0 });
   const [currentDeviceTrust, setCurrentDeviceTrust] = useState({
     status: "checking",
     label: "裝置狀態確認中",
@@ -680,7 +877,47 @@ export default function App() {
     trackSnapshotRead(label, snapshot, getStableReadMeta(label));
   }, [getStableReadMeta]);
 
-  const handleSwitchBrand = (brandId) => { setCurrentBrandId(brandId); setHasSelectedBrand(true); };
+  const handleSwitchBrand = (brandId) => {
+    const nextBrandId = String(brandId || "").trim().toLowerCase();
+    const activeIdentity = applicationSessionIdentityRef.current;
+
+    if (nextBrandId && nextBrandId !== String(currentBrandIdRef.current || "").trim().toLowerCase()) {
+      const attemptState = interactiveLoginAttemptRef.current;
+      if (attemptState.current?.uid) attemptState.retiredUids.add(attemptState.current.uid);
+      attemptState.current = null;
+      attemptState.epoch += 1;
+      applicationSessionRestoreRequestRef.current += 1;
+      permissionPublicationEpochRef.current += 1;
+      setPermissionContext({ status: "unready", brandId: "", principalKey: "", requestEpoch: permissionPublicationEpochRef.current, requestType: "", revision: 0 });
+    }
+
+    // An application identity is scoped to one brand.  Never carry a persisted
+    // Custom Token principal into a different brand selection.
+    if (activeIdentity && nextBrandId && nextBrandId !== activeIdentity.brandId) {
+      applicationSessionIdentityRef.current = null;
+      setApplicationSessionIdentity(null);
+      setPendingApplicationSessionRestore(null);
+      securitySessionCredentialRef.current = "";
+      setUserRole(null);
+      setCurrentUser(null);
+      setActiveView("dashboard");
+      setCurrentDeviceTrust({
+        status: "checking",
+        label: "裝置狀態確認中",
+        deviceShort: "",
+        deviceId: "",
+        approvalRequestId: "",
+      });
+      signInAnonymously(auth).catch((error) => {
+        console.warn("品牌切換後建立匿名登入工作階段失敗:", error);
+        signOut(auth).catch((signOutError) => console.warn("品牌切換登出失敗:", signOutError));
+      });
+    }
+
+    currentBrandIdRef.current = nextBrandId || currentBrandIdRef.current;
+    setCurrentBrandId(nextBrandId || "cyj");
+    setHasSelectedBrand(true);
+  };
 
   const getCollectionPath = useCallback((collectionName) => {
     return currentBrand.pathType === 'legacy' ? collection(db, "artifacts", appId, "public", "data", collectionName) : collection(db, "brands", currentBrand.id, collectionName);
@@ -1472,7 +1709,44 @@ export default function App() {
       : null
   ), [userRole, permissions, directorLevel]);
 
+  const canUseActivityAction = useCallback((action = "view") => evaluateActivityPermissionAccess({
+    action,
+    permissions,
+    readiness: activityPermissionReadiness,
+    currentBrandId,
+    userRole,
+    sessionIdentity: applicationSessionIdentity,
+    runtimeEpoch: ACTIVITY_PERMISSION_RUNTIME_EPOCH,
+  }), [permissions, activityPermissionReadiness, currentBrandId, userRole, applicationSessionIdentity]);
+
+  const activityPermissionDiagnostic = useMemo(() => {
+    const enabled = isLocalActivityPermissionDiagnosticEnabled({
+      isDev: import.meta.env.DEV,
+      hostname: typeof window === "undefined" ? "" : window.location.hostname,
+      diagnosticSwitch: import.meta.env.VITE_DRCYJ_ACTIVITY_PERMISSION_DIAGNOSTIC,
+      sessionDiagnosticSwitch: typeof window === "undefined" ? "" : window.sessionStorage?.getItem("DRCYJ_ACTIVITY_PERMISSION_DIAGNOSTIC"),
+    });
+    if (!enabled) return null;
+    return inspectActivityPermissionGate({
+      permissions,
+      readiness: activityPermissionReadiness,
+      permissionContext,
+      currentBrandId,
+      userRole,
+      sessionIdentity: applicationSessionIdentity,
+      runtimeEpoch: ACTIVITY_PERMISSION_RUNTIME_EPOCH,
+    });
+  }, [permissions, activityPermissionReadiness, permissionContext, currentBrandId, userRole, applicationSessionIdentity]);
+
+  const canUseActivityPageEntry = useCallback(() => evaluateActivityPageEntryAccess({
+    currentBrandId,
+    userRole,
+    sessionIdentity: applicationSessionIdentity,
+    permissions,
+  }), [currentBrandId, userRole, applicationSessionIdentity, permissions]);
+
   const canDirectorAccessView = useCallback((viewId) => {
+    if (viewId === "activity-plans") return canUseActivityPageEntry() || canUseActivityAction("view");
     if (viewId === "therapist-manager" && userRole === "trainer") {
       return (
         Array.isArray(permissions?.trainer) &&
@@ -1483,7 +1757,29 @@ export default function App() {
     if (currentUser?.isMasterLogin === true) return true;
     if (!directorPermissionProfile?.allowedViews) return true;
     return directorPermissionProfile.allowedViews.has(viewId);
-  }, [userRole, currentUser?.isMasterLogin, directorPermissionProfile, permissions]);
+  }, [userRole, currentUser?.isMasterLogin, directorPermissionProfile, permissions, canUseActivityPageEntry, canUseActivityAction]);
+
+  const navigationPermissions = useMemo(() => {
+    if (!userRole || !(canUseActivityPageEntry() || canUseActivityAction("view"))) return permissions;
+    return { ...permissions, [userRole]: [...new Set([...(permissions?.[userRole] || []), "activity-plans"])] };
+  }, [permissions, userRole, canUseActivityPageEntry, canUseActivityAction]);
+
+  // Fail closed for Activity Plan on every brand/account/permission transition.
+  // A master may see an empty shell, but actions are only published after the
+  // exact identity-scoped authority read is ready.
+  const activityPlanActionGrants = useMemo(() =>
+    ["view", "create", "edit", "publish", "changeTarget", "changeStores", "extend", "terminate", "close", "approveCloseRevision"].filter((action) => canUseActivityAction(action)),
+  [canUseActivityAction]);
+  const activityPageContextPermissions = useMemo(() => {
+    if (!userRole) return permissions;
+    return {
+      ...permissions,
+      activitySalesActionsByRole: {
+        ...(permissions?.activitySalesActionsByRole || {}),
+        [userRole]: activityPlanActionGrants,
+      },
+    };
+  }, [permissions, userRole, activityPlanActionGrants]);
 
   const therapistModuleEnabled = featureFlags?.therapistModuleEnabled !== false;
 
@@ -1516,7 +1812,13 @@ export default function App() {
   }, [handleProtectedSetActiveView]);
 
   useEffect(() => {
-    if (!userRole || userRole !== "director") return;
+    if (!userRole) return;
+    if (activeView === "activity-plans" && !canDirectorAccessView(activeView)) {
+      setToast({ message: "目前帳號未開放活動方案查看權限", type: "error" });
+      setActiveView("dashboard");
+      return;
+    }
+    if (userRole !== "director") return;
     if (canDirectorAccessView(activeView)) return;
 
     const viewLabel = DIRECTOR_RESTRICTED_VIEWS[activeView] || VIEW_ACTIVITY_LABELS[activeView] || "此功能";
@@ -1647,6 +1949,7 @@ export default function App() {
   }, [userRole, isLowPowerMode, getReadMeta]); 
 
   const resolveLoginLocation = useCallback(async (payload = {}) => {
+    if (isLocalEmulatorMode) return UNKNOWN_LOGIN_LOCATION;
     try {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 3500);
@@ -1995,6 +2298,19 @@ export default function App() {
         throw new Error("登入身份驗證結果不一致，請重新登入。");
       }
 
+      const loginAttempt = interactiveLoginAttemptRef.current.current;
+      if (
+        !loginAttempt ||
+        loginAttempt.uid !== String(identity?.uid || "") ||
+        loginAttempt.brandId !== expectedBrandId ||
+        loginAttempt.roleId !== expectedRoleId ||
+        loginAttempt.accountId !== expectedAccountId
+      ) {
+        const staleAttemptError = new Error("interactive_login_attempt_stale");
+        staleAttemptError.code = "interactive_login_attempt_stale";
+        throw staleAttemptError;
+      }
+
       const verifiedSessionIdentity = {
         version: String(identity?.version || ""),
         uid: String(identity?.uid || ""),
@@ -2009,6 +2325,7 @@ export default function App() {
 
       return verifiedSessionIdentity;
     } catch (error) {
+      if (error?.code === "interactive_login_attempt_stale") throw error;
       applicationSessionIdentityRef.current = null;
       setApplicationSessionIdentity(null);
       try {
@@ -2021,6 +2338,70 @@ export default function App() {
       throw error;
     }
   }, [currentBrandId]);
+
+  const stageRestoredApplicationIdentity = useCallback(async (firebaseUser, restoreRequestId) => {
+    if (!firebaseUser || firebaseUser.isAnonymous) return false;
+
+    try {
+      // Force a claims refresh before accepting a persisted principal.  The
+      // browser cache is never an authority for role, brand, or account scope.
+      const tokenResult = await firebaseUser.getIdTokenResult(true);
+      const claims = tokenResult?.claims || {};
+      const brandId = String(claims?.brandId || "").trim().toLowerCase();
+      const roleId = String(claims?.roleId || "").trim().toLowerCase();
+      const accountId = String(claims?.accountId || "").trim();
+      const uid = String(firebaseUser.uid || "").trim();
+      const supportedRole = ["director", "trainer", "manager", "store", "therapist"].includes(roleId);
+
+      if (
+        claims?.drcyjIdentity !== true ||
+        String(claims?.identityVersion || "") !== "application-identity-v1" ||
+        !brandId ||
+        !supportedRole ||
+        !accountId ||
+        !uid ||
+        restoreRequestId !== applicationSessionRestoreRequestRef.current ||
+        auth.currentUser?.uid !== uid
+      ) {
+        throw new Error("persisted_application_identity_invalid");
+      }
+
+      const restoredIdentity = {
+        version: String(claims.identityVersion),
+        uid,
+        brandId,
+        roleId,
+        accountId,
+        directorLevel: String(claims?.directorLevel || ""),
+        // This privileged login detail is intentionally not reconstructed from
+        // browser storage or inferred from an account name.
+        isMasterCredential: false,
+      };
+      const deviceInfo = getClientDeviceInfo();
+
+      currentBrandIdRef.current = brandId;
+      applicationSessionIdentityRef.current = restoredIdentity;
+      setCurrentBrandId(brandId);
+      setHasSelectedBrand(true);
+      setApplicationSessionIdentity(restoredIdentity);
+      // A persisted principal is never published from the observer alone.
+      // This point is reached only after refreshed claims, the active Auth
+      // user, and the current restoration request have been verified.
+      setUser(firebaseUser);
+      setCurrentDeviceTrust({
+        status: "checking",
+        label: "裝置狀態確認中",
+        deviceShort: deviceInfo.deviceShort,
+        deviceId: deviceInfo.deviceId,
+        approvalRequestId: "",
+      });
+      setPendingApplicationSessionRestore({ restoredIdentity, restoreRequestId });
+      return true;
+    } catch (error) {
+      console.warn("已保存的 Application Identity 無法安全還原:", error);
+      return false;
+    }
+  }, []);
 
   useEffect(() => {
     if (!userRole || !currentUser || !activeView) return;
@@ -2057,6 +2438,13 @@ export default function App() {
     }
     loginSessionLocationRef.current = UNKNOWN_LOGIN_LOCATION;
     securitySessionCredentialRef.current = "";
+    const attemptState = interactiveLoginAttemptRef.current;
+    if (attemptState.current?.uid) attemptState.retiredUids.add(attemptState.current.uid);
+    attemptState.current = null;
+    attemptState.epoch += 1;
+    applicationSessionRestoreRequestRef.current += 1;
+    permissionPublicationEpochRef.current += 1;
+    setPermissionContext({ status: "unready", brandId: "", principalKey: "", requestEpoch: permissionPublicationEpochRef.current, requestType: "", revision: 0 });
     applicationSessionIdentityRef.current = null;
     setApplicationSessionIdentity(null);
     pendingDeviceLoginRef.current = null;
@@ -2303,31 +2691,102 @@ export default function App() {
   }, [normalizeStore]);
 
   useEffect(() => {
-    const initAuth = async () => {
+    let disposed = false;
+
+    const beginAnonymousBootstrap = async () => {
+      if (bootstrapAuthInFlightRef.current || disposed) return;
+      bootstrapAuthInFlightRef.current = true;
       try {
-        // 每次 App 重新載入都回到 bootstrap auth；DRCYJ application session 不跨 reload 自動還原。
-        if (typeof __initial_auth_token !== "undefined" && __initial_auth_token) {
-          await signInWithCustomToken(auth, __initial_auth_token);
-        } else {
-          await signInAnonymously(auth);
-        }
+        await signInAnonymously(auth);
       } catch (error) {
         console.warn("Auth Error:", error);
+      } finally {
+        bootstrapAuthInFlightRef.current = false;
+        if (!disposed) setLoading(false);
       }
     };
-    initAuth();
 
-    return onAuthStateChanged(auth, (u) => {
-      // `user` 在既有 App 中只作 Firestore/Auth ready gate，沒有使用 uid/email 等欄位。
-      // anonymous → application custom user 切換時保留同一個非空 state reference，
-      // 避免所有 [user, ...] listener 因 principal object 改變而被 React 重建、造成 reads burst。
-      setUser((previous) => {
-        if (!u) return null;
-        return previous || u;
-      });
-      setLoading(false);
+    const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
+      if (disposed) return;
+      const restoreRequestId = ++applicationSessionRestoreRequestRef.current;
+
+      if (!firebaseUser) {
+        setUser(null);
+        await beginAnonymousBootstrap();
+        return;
+      }
+
+      if (firebaseUser.isAnonymous) {
+        setUser((previous) => previous || firebaseUser);
+        setLoading(false);
+        return;
+      }
+
+      const firebaseUid = String(firebaseUser.uid || "");
+      const attemptState = interactiveLoginAttemptRef.current;
+      const interactiveAttempt = attemptState.current;
+      const isCurrentInteractiveAuth = Boolean(
+        interactiveAttempt &&
+        interactiveAttempt.uid === firebaseUid &&
+        interactiveAttempt.brandId === String(currentBrandIdRef.current || "").trim().toLowerCase()
+      );
+
+      // A Custom Token event belonging to the current interactive attempt is
+      // owned by handleLogin.  Do not launch a competing reload restoration or
+      // a second Authority read before that attempt installs its identity.
+      if (isCurrentInteractiveAuth) {
+        return;
+      }
+
+      // A late Custom Token event from a cancelled attempt must not turn into a
+      // restored session after logout or a brand switch.
+      if (attemptState.retiredUids.delete(firebaseUid)) {
+        // A newer attempt will shortly install its own Custom Token.  Do not
+        // let an old UID clear loading or force anonymous auth over it.
+        if (!attemptState.current) {
+          setUser(null);
+          setLoading(false);
+          await beginAnonymousBootstrap();
+        }
+        return;
+      }
+
+      // A fresh interactive login has already verified and installed the same
+      // identity before this observer runs.  Do not race its authority read.
+      if (String(applicationSessionIdentityRef.current?.uid || "") === String(firebaseUser.uid || "")) {
+        setLoading(false);
+        return;
+      }
+
+      setLoading(true);
+      const restored = await stageRestoredApplicationIdentity(firebaseUser, restoreRequestId);
+      if (disposed || restoreRequestId !== applicationSessionRestoreRequestRef.current) {
+        if (!disposed) setLoading(false);
+        return;
+      }
+      if (!restored) {
+        applicationSessionIdentityRef.current = null;
+        setApplicationSessionIdentity(null);
+        setPendingApplicationSessionRestore(null);
+        setUserRole(null);
+        setCurrentUser(null);
+        await beginAnonymousBootstrap();
+      }
     });
-  }, []);
+
+    const initialToken = typeof __initial_auth_token !== "undefined" ? __initial_auth_token : "";
+    if (initialToken) {
+      signInWithCustomToken(auth, initialToken).catch((error) => {
+        console.warn("Initial Auth Error:", error);
+        beginAnonymousBootstrap();
+      });
+    }
+
+    return () => {
+      disposed = true;
+      unsubscribe();
+    };
+  }, [stageRestoredApplicationIdentity]);
 
   const fetchGlobalData = useCallback(async (options = {}) => {
     if (!user) return false;
@@ -2538,6 +2997,24 @@ export default function App() {
     const identityUid = String(identity?.uid || "").trim();
     const identityRoleId = String(identity?.roleId || "").trim();
     const identityAccountId = String(identity?.accountId || "").trim();
+    const principalKey = activityPermissionPrincipalKey(identity);
+    const permissionRequestId = ++activityPermissionRequestRef.current;
+    const permissionPublicationEpoch = ++permissionPublicationEpochRef.current;
+    const permissionRequestContext = {
+      brandId: brandIdAtStart,
+      principalKey,
+      requestEpoch: permissionPublicationEpoch,
+      requestType: "read",
+      revision: 0,
+    };
+
+    setActivityPermissionReadiness({
+      status: "loading",
+      brandId: brandIdAtStart,
+      roleId: identityRoleId,
+      principalKey,
+      runtimeEpoch: ACTIVITY_PERMISSION_RUNTIME_EPOCH,
+    });
 
     if (
       !identityUid ||
@@ -2546,6 +3023,8 @@ export default function App() {
       !brandIdAtStart ||
       identityBrandId !== brandIdAtStart
     ) {
+      setActivityPermissionReadiness({ status: "invalid", brandId: brandIdAtStart, roleId: identityRoleId, principalKey, runtimeEpoch: ACTIVITY_PERMISSION_RUNTIME_EPOCH });
+      setPermissionContext({ status: "invalid", ...permissionRequestContext });
       return false;
     }
 
@@ -2572,9 +3051,14 @@ export default function App() {
 
     const liveIdentity = applicationSessionIdentityRef.current || {};
     const stillCurrent = Boolean(
+      permissionRequestId === activityPermissionRequestRef.current &&
       String(currentBrandIdRef.current || "").trim().toLowerCase() === brandIdAtStart &&
       String(liveIdentity?.uid || "") === identityUid &&
-      String(liveIdentity?.brandId || "").trim().toLowerCase() === brandIdAtStart
+      String(liveIdentity?.brandId || "").trim().toLowerCase() === brandIdAtStart &&
+      String(liveIdentity?.roleId || "").trim().toLowerCase() === identityRoleId &&
+      String(liveIdentity?.accountId || "").trim() === identityAccountId &&
+      activityPermissionPrincipalKey(liveIdentity) === principalKey &&
+      permissionPublicationEpoch === permissionPublicationEpochRef.current
     );
     if (!stillCurrent) return false;
 
@@ -2593,9 +3077,30 @@ export default function App() {
       }
     };
 
-    applyOptionalDoc("permissions", (snap) => {
-      setPermissions(snap.exists() ? snap.data() : DEFAULT_PERMISSIONS);
-    }, "permissions ");
+    const permissionsResult = resultMap.permissions;
+    if (permissionsResult?.status === "fulfilled") {
+      const nextPermissions = permissionsResult.value.exists() ? permissionsResult.value.data() : DEFAULT_PERMISSIONS;
+      const incomingRevision = Math.max(0, Number(nextPermissions?.revision || 0));
+      const previousAuthority = permissionAuthorityRevisionRef.current;
+      const sameAuthority = previousAuthority.brandId === brandIdAtStart && previousAuthority.principalKey === principalKey;
+      const effectiveRevision = sameAuthority && incomingRevision < previousAuthority.revision ? previousAuthority.revision : incomingRevision;
+      if (!sameAuthority || incomingRevision >= previousAuthority.revision) {
+        permissionAuthorityRevisionRef.current = { brandId: brandIdAtStart, principalKey, revision: incomingRevision };
+        setPermissions(nextPermissions);
+      }
+      setPermissionContext({
+        status: "ready",
+        ...permissionRequestContext,
+        revision: effectiveRevision,
+      });
+      setActivityPermissionReadiness({ status: "ready", brandId: brandIdAtStart, roleId: identityRoleId, principalKey, runtimeEpoch: ACTIVITY_PERMISSION_RUNTIME_EPOCH });
+    } else {
+      // Preserve existing module permissions for their legacy behavior, but never
+      // reuse an unconfirmed Activity grant after a failed authority read.
+      setActivityPermissionReadiness({ status: "invalid", brandId: brandIdAtStart, roleId: identityRoleId, principalKey, runtimeEpoch: ACTIVITY_PERMISSION_RUNTIME_EPOCH });
+      setPermissionContext({ status: "invalid", ...permissionRequestContext });
+      console.warn("permissions 讀取失敗，活動權限已安全停用：", permissionsResult?.reason);
+    }
     applyOptionalDoc("securityConfig", (snap) => {
       setSecurityConfig(snap.exists() ? normalizeSecurityConfig(snap.data()) : DEFAULT_SECURITY_CONFIG);
     }, "security_config ");
@@ -2619,7 +3124,10 @@ export default function App() {
       console.warn("management_delegations 讀取失敗，沿用目前值：", delegationResult.reason);
     }
 
-    return true;
+    // A restored shell must not inherit stale/default permissions if its
+    // canonical permission document was unavailable.  The interactive login
+    // path keeps its existing UI behavior; the restore caller fails closed.
+    return permissionsResult?.status === "fulfilled";
   }, [
     currentBrand?.id,
     currentBrandId,
@@ -2627,6 +3135,70 @@ export default function App() {
     getCollectionPath,
     getStableReadMeta,
   ]);
+
+  useEffect(() => {
+    const pending = pendingApplicationSessionRestore;
+    if (!pending) return undefined;
+
+    const identity = pending.restoredIdentity || {};
+    const brandId = String(identity.brandId || "").trim().toLowerCase();
+    const roleId = String(identity.roleId || "").trim().toLowerCase();
+    const accountId = String(identity.accountId || "").trim();
+    const uid = String(identity.uid || "").trim();
+    if (!brandId || !roleId || !accountId || !uid || brandId !== String(currentBrandId || "").trim().toLowerCase()) {
+      return undefined;
+    }
+
+    let cancelled = false;
+    const restoreAuthority = async () => {
+      const authorityReady = await fetchApplicationSessionAuthority(identity).catch((error) => {
+        console.warn("還原 Application Session Authority 失敗:", error);
+        return false;
+      });
+      const stillCurrent = !cancelled &&
+        pending.restoreRequestId === applicationSessionRestoreRequestRef.current &&
+        String(applicationSessionIdentityRef.current?.uid || "") === uid &&
+        String(currentBrandIdRef.current || "").trim().toLowerCase() === brandId;
+      if (!stillCurrent) return;
+
+      if (!authorityReady) {
+        applicationSessionIdentityRef.current = null;
+        setApplicationSessionIdentity(null);
+        setPendingApplicationSessionRestore(null);
+        setUserRole(null);
+        setCurrentUser(null);
+        setLoading(false);
+        try {
+          await signInAnonymously(auth);
+        } catch (error) {
+          console.warn("Authority restore rollback to anonymous failed:", error);
+          try { await signOut(auth); } catch (signOutError) { console.warn("Authority restore sign-out fallback failed:", signOutError); }
+        }
+        return;
+      }
+
+      // A persisted Firebase/Application Identity session proves neither the
+      // current browser's Trusted Device possession nor its current approval.
+      // Do not create an operational role shell from restore-only claims. The
+      // existing logout/login path retires this epoch and requires the normal
+      // password + checkDeviceAccess verification before trust can be restored.
+      setCurrentDeviceTrust((previous) => ({
+        ...previous,
+        status: "reverify_required",
+        label: "需要重新驗證裝置信任",
+        approvalRequestId: "",
+      }));
+      setToast({ message: "需要重新驗證裝置信任，請重新登入。", type: "info" });
+      // Reverification is a fresh login entry, not an implicit continuation of
+      // the restored brand. Return to the existing three-brand selector while
+      // preserving every identity and device-trust fail-closed transition.
+      setHasSelectedBrand(false);
+      await handleLogout("已還原工作階段需重新驗證裝置信任");
+    };
+
+    restoreAuthority();
+    return () => { cancelled = true; };
+  }, [pendingApplicationSessionRestore, currentBrandId, fetchApplicationSessionAuthority, handleLogout]);
 
   // B1C2E-2：只有登入畫面監聽 1 份 sanitized directory summary。
   // 已登入營運頁不常駐此 listener；無 polling、無 therapists collection listener。
@@ -2964,10 +3536,29 @@ export default function App() {
   useEffect(() => {
     if (!user) return;
 
+    const verifiedIdentity = applicationSessionIdentityRef.current || {};
+    const userMatchesVerifiedApplicationIdentity = Boolean(
+      !user.isAnonymous &&
+      String(user.uid || "") &&
+      String(user.uid || "") === String(verifiedIdentity.uid || "") &&
+      String(verifiedIdentity.brandId || "").trim().toLowerCase() === String(currentBrandId || "").trim().toLowerCase()
+    );
+
+    // Publishing the verified Firebase user after an interactive Authority
+    // read is not a brand transition. The prior anonymous bootstrap already
+    // loaded this brand's global data; resetting it here would retire the
+    // just-completed Authority request and turn a valid login into stale.
+    if (userMatchesVerifiedApplicationIdentity) return;
+
     // 切換品牌時取消上一品牌尚未完成的請求，避免舊資料晚到後覆蓋新品牌。
     accountDirectoryRequestRef.current += 1;
     accountDirectoryInFlightRef.current = false;
     accountDirectorySummaryRevisionRef.current = { brandId: currentBrandId, revision: 0 };
+    activityPermissionRequestRef.current += 1;
+    permissionPublicationEpochRef.current += 1;
+    permissionAuthorityRevisionRef.current = { brandId: "", principalKey: "", revision: 0 };
+    setActivityPermissionReadiness({ status: "unready", brandId: "", roleId: "", principalKey: "", runtimeEpoch: ACTIVITY_PERMISSION_RUNTIME_EPOCH });
+    setPermissionContext({ status: "unready", brandId: "", principalKey: "", requestEpoch: permissionPublicationEpochRef.current, requestType: "", revision: 0 });
 
     setManagers({});
     setManagerOrder([]);
@@ -4031,15 +4622,82 @@ export default function App() {
     pendingDeviceLoginRef.current = null;
     setPendingDeviceLogin(null);
 
+    const expectedIdentity = deviceSecurity?.applicationIdentity || {};
+    const attemptState = interactiveLoginAttemptRef.current;
+    if (attemptState.current?.uid) attemptState.retiredUids.add(attemptState.current.uid);
+    const loginAttempt = {
+      epoch: attemptState.epoch + 1,
+      uid: String(expectedIdentity?.uid || ""),
+      brandId: String(currentBrandIdRef.current || currentBrandId || "").trim().toLowerCase(),
+      roleId: String(roleId || "").trim().toLowerCase(),
+      accountId: String(expectedIdentity?.accountId || "").trim(),
+    };
+    attemptState.epoch = loginAttempt.epoch;
+    attemptState.current = loginAttempt;
+    attemptState.retiredUids.delete(loginAttempt.uid);
+    applicationSessionRestoreRequestRef.current += 1;
+    permissionPublicationEpochRef.current += 1;
+    setPermissionContext({ status: "unready", brandId: "", principalKey: "", requestEpoch: permissionPublicationEpochRef.current, requestType: "", revision: 0 });
+    setLoading(false);
+
+    const isCurrentInteractiveAttempt = () => {
+      const currentAttempt = interactiveLoginAttemptRef.current.current;
+      return Boolean(
+        currentAttempt &&
+        currentAttempt.epoch === loginAttempt.epoch &&
+        currentAttempt.uid === loginAttempt.uid &&
+        currentAttempt.brandId === loginAttempt.brandId &&
+        currentAttempt.roleId === loginAttempt.roleId &&
+        currentAttempt.accountId === loginAttempt.accountId
+      );
+    };
+
+    let activatedIdentity = null;
+    const isCurrentInteractiveIdentity = () => {
+      const activeIdentity = applicationSessionIdentityRef.current || {};
+      return Boolean(
+        activatedIdentity &&
+        String(activeIdentity.uid || "") === String(activatedIdentity.uid || "") &&
+        String(activeIdentity.brandId || "").trim().toLowerCase() === String(activatedIdentity.brandId || "").trim().toLowerCase() &&
+        String(activeIdentity.roleId || "").trim().toLowerCase() === String(activatedIdentity.roleId || "").trim().toLowerCase() &&
+        String(activeIdentity.accountId || "") === String(activatedIdentity.accountId || "") &&
+        String(currentBrandIdRef.current || "").trim().toLowerCase() === String(activatedIdentity.brandId || "").trim().toLowerCase()
+      );
+    };
+
     try {
-      const activatedIdentity = await activateApplicationIdentitySession({ deviceSecurity, roleId });
-      await fetchApplicationSessionAuthority(activatedIdentity);
+      activatedIdentity = await activateApplicationIdentitySession({ deviceSecurity, roleId });
+      const authorityReady = await fetchApplicationSessionAuthority(activatedIdentity);
+      if (authorityReady !== true || !isCurrentInteractiveAttempt() || !isCurrentInteractiveIdentity()) {
+        throw new Error("application_session_authority_not_ready");
+      }
+      const verifiedFirebaseUser = auth.currentUser;
+      if (
+        !verifiedFirebaseUser ||
+        verifiedFirebaseUser.isAnonymous ||
+        String(verifiedFirebaseUser.uid || "") !== String(activatedIdentity.uid || "")
+      ) {
+        throw new Error("application_session_firebase_user_stale");
+      }
+      // Keep the anonymous bootstrap principal until Authority has completed.
+      // This prevents the user-dependent brand-reset effect from invalidating
+      // the in-flight permission request, while still publishing only the
+      // exact Firebase UID already bound to the verified identity.
+      setUser(verifiedFirebaseUser);
     } catch (error) {
+      // A later login, brand change, or logout owns the live state.  This stale
+      // completion must fail without clearing that newer session.
+      if (!isCurrentInteractiveAttempt()) {
+        return { ok: false, sessionUnavailable: true };
+      }
+      if (loginAttempt.uid) attemptState.retiredUids.add(loginAttempt.uid);
+      attemptState.current = null;
       console.error("Application identity session activation failed:", error);
       applicationSessionIdentityRef.current = null;
       setApplicationSessionIdentity(null);
       setUserRole(null);
       setCurrentUser(null);
+      setLoading(false);
       setCurrentDeviceTrust({
         status: "unknown",
         label: "安全登入未完成",
@@ -4051,6 +4709,8 @@ export default function App() {
       return { ok: false, sessionUnavailable: true };
     }
 
+    attemptState.current = null;
+    setLoading(false);
     setUserRole(roleId);
     if (finalUser) setCurrentUser(finalUser);
     securitySessionCredentialRef.current = String(loginCredential?.password || "");
@@ -4098,6 +4758,12 @@ export default function App() {
           : nextTrustStatus === "suspicious"
             ? "⚠ 需要管理者確認"
             : "⚠ 新裝置待確認";
+      // A role excluded from device approval has no approval request to action.
+      if (nextTrustStatus === "new" && !approvalRequired && roleId === "therapist" &&
+          Array.isArray(securityConfig?.deviceApprovalRoles) && !securityConfig.deviceApprovalRoles.includes("therapist")) {
+        nextTrustStatus = "exempt";
+        nextTrustLabel = "新裝置（免確認）";
+      }
     }
     setCurrentDeviceTrust({
       status: nextTrustStatus,
@@ -4129,7 +4795,7 @@ export default function App() {
       identity: deviceSecurity?.applicationIdentity || null,
       isMasterCredential: deviceSecurity?.applicationIdentity?.isMasterCredential === true,
     };
-  }, [therapists, currentBrandId, logActivity, registerAccountDevice, activateApplicationIdentitySession, fetchApplicationSessionAuthority]);
+  }, [therapists, currentBrandId, logActivity, registerAccountDevice, activateApplicationIdentitySession, fetchApplicationSessionAuthority, securityConfig]);
 
   const resumePendingDeviceLogin = useCallback(async () => {
     const pending = pendingDeviceLoginRef.current;
@@ -4519,15 +5185,59 @@ export default function App() {
       throw new Error("目前裝置尚未完成信任確認，無法修改模組權限");
     }
 
+    const brandIdAtStart = String(currentBrandIdRef.current || currentBrandId || "").trim().toLowerCase();
+    const identityAtStart = applicationSessionIdentityRef.current || {};
+    const principalKey = activityPermissionPrincipalKey(identityAtStart);
+    if (
+      !brandIdAtStart ||
+      !principalKey ||
+      String(identityAtStart?.brandId || "").trim().toLowerCase() !== brandIdAtStart ||
+      String(identityAtStart?.roleId || "").trim().toLowerCase() !== "director"
+    ) {
+      throw new Error("目前登入身份未完成權限設定驗證");
+    }
+
+    const requestEpoch = ++permissionPublicationEpochRef.current;
+    const expectedRevision = Math.max(0, Number(permissions?.revision || 0));
+    const requestContext = {
+      brandId: brandIdAtStart,
+      principalKey,
+      requestEpoch,
+      requestType: "save",
+      revision: expectedRevision,
+    };
+
     const result = await callDeviceSecurityEndpoint(MODULE_PERMISSIONS_ENDPOINT, {
-      brandId: currentBrandId,
+      brandId: brandIdAtStart,
       permissions: nextPermissions,
-      expectedRevision: Math.max(0, Number(permissions?.revision || 0)),
+      expectedRevision,
       actor: { ...buildDeviceSecurityActor(), roleId: "director" },
     });
 
-    if (result?.permissions) setPermissions(result.permissions);
-    return result;
+    const liveIdentity = applicationSessionIdentityRef.current || {};
+    const responseIsCurrent = Boolean(
+      requestEpoch === permissionPublicationEpochRef.current &&
+      String(currentBrandIdRef.current || "").trim().toLowerCase() === brandIdAtStart &&
+      activityPermissionPrincipalKey(liveIdentity) === principalKey
+    );
+    if (!responseIsCurrent) {
+      // The write may already have committed on the backend. Only discard this
+      // stale client response; never report it as a cancelled write.
+      return { ...result, contextApplied: false, permissionContext: requestContext };
+    }
+
+    if (result?.permissions) {
+      const responseRevision = Math.max(0, Number(result.permissions?.revision || 0));
+      if (responseRevision <= expectedRevision) {
+        return { ...result, contextApplied: false, permissionContext: requestContext };
+      }
+      const publishedContext = { status: "ready", ...requestContext, revision: responseRevision };
+      permissionAuthorityRevisionRef.current = { brandId: brandIdAtStart, principalKey, revision: responseRevision };
+      setPermissions(result.permissions);
+      setPermissionContext(publishedContext);
+      return { ...result, contextApplied: true, permissionContext: publishedContext };
+    }
+    return { ...result, contextApplied: false, permissionContext: requestContext };
   }, [
     isDeviceSecuritySuperAdmin,
     currentDeviceTrust?.status,
@@ -4536,6 +5246,90 @@ export default function App() {
     permissions?.revision,
     buildDeviceSecurityActor,
   ]);
+
+  const manageActivityPlanAction = useCallback(async (request = {}) => {
+    const brandIdAtStart = String(currentBrandId || "").trim().toLowerCase();
+    const result = await callDeviceSecurityEndpoint(ACTIVITY_PLAN_ENDPOINT, {
+      ...request,
+      brandId: brandIdAtStart,
+      actor: buildDeviceSecurityActor(),
+    });
+    // Reject late responses from a different brand and never publish their
+    // eligible store list or plan data into the currently selected brand.
+    if (String(currentBrandIdRef.current || "").trim().toLowerCase() !== brandIdAtStart) {
+      throw new Error("品牌已變更，已停止套用活動方案回應");
+    }
+    const planBrandIds = [
+      result?.plan?.brandId,
+      ...(Array.isArray(result?.plans) ? result.plans.map((plan) => plan?.brandId) : []),
+    ].filter(Boolean).map((value) => String(value).trim().toLowerCase());
+    if (planBrandIds.some((id) => id !== brandIdAtStart)) {
+      throw new Error("活動方案回應品牌不一致，已停止套用結果");
+    }
+    return result;
+  }, [callDeviceSecurityEndpoint, currentBrandId, buildDeviceSecurityActor]);
+
+  // Activity Quantity remains a separate store-scoped command from the financial
+  // daily-report writer. The backend is the authority for eligible plans, scope,
+  // revisions and idempotency; this adapter only preserves the existing secure
+  // Firebase-token + Trusted Device actor transport.
+  const manageActivityQuantityAction = useCallback(async (request = {}) => {
+    const brandIdAtStart = String(currentBrandId || "").trim().toLowerCase();
+    const result = await callDeviceSecurityEndpoint(ACTIVITY_QUANTITY_ENDPOINT, {
+      ...request,
+      brandId: brandIdAtStart,
+      actor: buildDeviceSecurityActor(),
+    });
+    if (String(currentBrandIdRef.current || "").trim().toLowerCase() !== brandIdAtStart) {
+      throw new Error("品牌已變更，已停止套用活動銷售回應");
+    }
+    const resultBrandIds = [result?.quantity?.brandId, ...(Array.isArray(result?.activities) ? result.activities.map((row) => row?.brand) : [])]
+      .filter(Boolean)
+      .map((value) => String(value).trim().toLowerCase());
+    if (resultBrandIds.some((brandId) => brandId !== brandIdAtStart)) {
+      throw new Error("活動銷售回應品牌不一致，已停止套用結果");
+    }
+    return result;
+  }, [callDeviceSecurityEndpoint, currentBrandId, buildDeviceSecurityActor]);
+
+  // Store financial reports use the trusted Backend transaction writer. Activity
+  // quantities remain independent and never share a reportRequestId or payload.
+  const manageStoreDailyReportAction = useCallback(async (request = {}) => {
+    const brandIdAtStart = String(currentBrandIdRef.current || currentBrandId || "").trim().toLowerCase();
+    const principalAtStart = activityPermissionPrincipalKey(applicationSessionIdentityRef.current || {});
+    if (!["cyj", "anniu", "yibo"].includes(brandIdAtStart) || !principalAtStart ||
+        String(applicationSessionIdentityRef.current?.brandId || "").toLowerCase() !== brandIdAtStart) {
+      throw new Error("財務日報的品牌／登入身分尚未確認");
+    }
+    const result = await callDeviceSecurityEndpoint(STORE_DAILY_REPORT_ENDPOINT, {
+      ...request,
+      brandId: brandIdAtStart,
+      actor: buildDeviceSecurityActor(),
+    });
+    if (String(currentBrandIdRef.current || "").trim().toLowerCase() !== brandIdAtStart ||
+        activityPermissionPrincipalKey(applicationSessionIdentityRef.current || {}) !== principalAtStart) {
+      const error = new Error("回應期間品牌或登入身分已切換；請先核對原日報，避免重複申報");
+      error.code = "report_response_identity_changed";
+      throw error;
+    }
+    return result;
+  }, [callDeviceSecurityEndpoint, currentBrandId, buildDeviceSecurityActor]);
+
+  const manageActivityPersonalAction = useCallback(async (request = {}) => {
+    const brandIdAtStart = String(currentBrandId || "").trim().toLowerCase();
+    const principalAtStart = activityPermissionPrincipalKey(applicationSessionIdentityRef.current || {});
+    if (!principalAtStart) throw new Error("登入身分尚未確認");
+    const result = await callDeviceSecurityEndpoint(ACTIVITY_PERSONAL_ENDPOINT, { ...request, brandId: brandIdAtStart, actor: buildDeviceSecurityActor() });
+    if (String(currentBrandIdRef.current || "").trim().toLowerCase() !== brandIdAtStart || activityPermissionPrincipalKey(applicationSessionIdentityRef.current || {}) !== principalAtStart) throw new Error("品牌或登入身分已變更");
+    return result;
+  }, [callDeviceSecurityEndpoint, currentBrandId, buildDeviceSecurityActor]);
+
+  const manageActivityPerformanceAction = useCallback(async (request = {}) => {
+    const brandIdAtStart = String(currentBrandId || "").trim().toLowerCase();
+    const result = await callDeviceSecurityEndpoint(ACTIVITY_PERFORMANCE_ENDPOINT, { ...request, brandId: brandIdAtStart, actor: buildDeviceSecurityActor() });
+    if (String(currentBrandIdRef.current || "").trim().toLowerCase() !== brandIdAtStart || String(result?.performance?.plan?.brandId || "").trim().toLowerCase() !== brandIdAtStart) throw new Error("活動戰績回應品牌不一致，已停止套用結果");
+    return result;
+  }, [callDeviceSecurityEndpoint, currentBrandId, buildDeviceSecurityActor]);
 
 
   const updateProjectionContext = useCallback(async ({
@@ -4943,9 +5737,9 @@ export default function App() {
     user, loading, managers: visibleManagers, managerOrder: visibleManagerOrder, monthlyTargetSummary, currentLifecycleMasterState, currentDashboardSummary, currentRankingsSummary, currentReportSummaryReady, currentReportSummaryReadyYearMonth, currentReportSummaryReadyBrandId, currentSummaryRecalcFlagState, historicalDetailRefreshState, targets, rawData: visibleRawData, allReports: rawData,
     annualAggregatedData, annualDashboardSummaries, annualSummaryStatusMap, annualSummaryLoadState,
     annualMonthlyTargetSummaries, annualTargetSummaryLoadState, annualAggregateLoadState, therapistAnnualAggregatedData, // ★ 年度 trust / target / fallback readiness
-    showToast, openConfirm, fmtMoney, fmtNum, inputDate, setInputDate, setTargets, selectedYear, selectedMonth, setSelectedYear, setSelectedMonth, permissions, storeAccounts, managerAuth, currentUser, userRole, logActivity, manageTherapistMasterAction, navigateToStore, activeView, appId,
+    showToast, openConfirm, fmtMoney, fmtNum, inputDate, setInputDate, setTargets, selectedYear, selectedMonth, setSelectedYear, setSelectedMonth, permissions: activeView === "activity-plans" ? activityPageContextPermissions : permissions, permissionContext, activityPermissionDiagnostic, storeAccounts, managerAuth, currentUser, userRole, logActivity, manageTherapistMasterAction, navigateToStore, activeView, appId,
     therapists: visibleTherapists, therapistReports: visibleTherapistReports, therapistSummaryState, therapistSchedules, therapistTargets, trainerAuth, systemExclusionState, auditExclusions, handleUpdateAuditExclusions, currentBrand, setCurrentBrandId, getCollectionPath, getDocPath, dailyLoginCount, yesterdayLoginCount, securityConfig, featureFlags, therapistModuleEnabled, isOnline, isLowPowerMode, trackTargetEditorRead,
-    currentDeviceTrust, currentSecurityAccountKey, manageDeviceSecurityAction, reviewDeviceApprovalAction, updateTelegramSecurityAlertConfig, manageApplicationAccountAction, manageAdministrativeSettingAction, manageManagerOrganizationAction, manageManagementDelegationAction, updateModulePermissions, updateProjectionContext, updateStoreSchedule, getProductionHealthSnapshotAction, appVersion: CURRENT_APP_VERSION, publishedSystemVersion, publishedSystemRelease, canManageDeviceSecurity: isDeviceSecuritySuperAdmin, canRevealTherapistPassword: isDeviceSecuritySuperAdmin, canDeleteTherapistAccount: isDeviceSecuritySuperAdmin, openDeviceApprovalPanel, openDailyAudit, deviceApprovalActionSummary,
+    currentDeviceTrust, currentSecurityAccountKey, manageDeviceSecurityAction, reviewDeviceApprovalAction, updateTelegramSecurityAlertConfig, manageApplicationAccountAction, manageAdministrativeSettingAction, manageManagerOrganizationAction, manageManagementDelegationAction, updateModulePermissions, manageActivityPlanAction, manageActivityQuantityAction, manageActivityPerformanceAction, manageActivityPersonalAction, manageStoreDailyReportAction, updateProjectionContext, updateStoreSchedule, getProductionHealthSnapshotAction, appVersion: CURRENT_APP_VERSION, publishedSystemVersion, publishedSystemRelease, canManageDeviceSecurity: isDeviceSecuritySuperAdmin, canRevealTherapistPassword: isDeviceSecuritySuperAdmin, canDeleteTherapistAccount: isDeviceSecuritySuperAdmin, openDeviceApprovalPanel, openDailyAudit, deviceApprovalActionSummary,
     loginDirectory,
     fetchGlobalData,
     officialManagers: managers,
@@ -4954,8 +5748,9 @@ export default function App() {
     directorLevel,
     directorPermissionProfile,
     canDirectorAccessView,
+    activityPlanActionGrants,
     isReadOnlyDirector: userRole === "director" && !canDirectorAccessView("history")
-  }), [user, loading, visibleManagers, visibleManagerOrder, monthlyTargetSummary, currentLifecycleMasterState, currentDashboardSummary, currentRankingsSummary, currentReportSummaryReady, currentReportSummaryReadyYearMonth, currentReportSummaryReadyBrandId, currentSummaryRecalcFlagState, historicalDetailRefreshState, targets, visibleRawData, rawData, annualAggregatedData, annualDashboardSummaries, annualSummaryStatusMap, annualSummaryLoadState, annualMonthlyTargetSummaries, annualTargetSummaryLoadState, annualAggregateLoadState, therapistAnnualAggregatedData, inputDate, selectedYear, selectedMonth, permissions, storeAccounts, managerAuth, currentUser, userRole, logActivity, manageTherapistMasterAction, navigateToStore, activeView, appId, visibleTherapists, visibleTherapistReports, therapistSummaryState, therapistSchedules, therapistTargets, trainerAuth, systemExclusionState, auditExclusions, handleUpdateAuditExclusions, currentBrand, setCurrentBrandId, getCollectionPath, getDocPath, dailyLoginCount, yesterdayLoginCount, securityConfig, featureFlags, therapistModuleEnabled, isOnline, isLowPowerMode, trackTargetEditorRead, currentDeviceTrust, currentSecurityAccountKey, manageDeviceSecurityAction, reviewDeviceApprovalAction, updateTelegramSecurityAlertConfig, manageApplicationAccountAction, manageAdministrativeSettingAction, manageManagerOrganizationAction, manageManagementDelegationAction, updateModulePermissions, updateProjectionContext, updateStoreSchedule, getProductionHealthSnapshotAction, publishedSystemVersion, publishedSystemRelease, isDeviceSecuritySuperAdmin, openDeviceApprovalPanel, openDailyAudit, deviceApprovalActionSummary, loginDirectory, fetchGlobalData, managers, delegations, activeDelegations, delegationAccess, accessibleStores, officialStores, delegatedStores, refreshDelegations, canAccessStore, canEditStoreReport, getActiveDelegationForStore, directorLevel, directorPermissionProfile, canDirectorAccessView]); // ★ 依賴陣列也要加
+  }), [user, loading, visibleManagers, visibleManagerOrder, monthlyTargetSummary, currentLifecycleMasterState, currentDashboardSummary, currentRankingsSummary, currentReportSummaryReady, currentReportSummaryReadyYearMonth, currentReportSummaryReadyBrandId, currentSummaryRecalcFlagState, historicalDetailRefreshState, targets, visibleRawData, rawData, annualAggregatedData, annualDashboardSummaries, annualSummaryStatusMap, annualSummaryLoadState, annualTargetSummaryLoadState, annualAggregateLoadState, therapistAnnualAggregatedData, inputDate, selectedYear, selectedMonth, permissions, activityPageContextPermissions, activityPlanActionGrants, permissionContext, activityPermissionDiagnostic, storeAccounts, managerAuth, currentUser, userRole, logActivity, manageTherapistMasterAction, navigateToStore, activeView, appId, visibleTherapists, visibleTherapistReports, therapistSummaryState, therapistSchedules, therapistTargets, trainerAuth, systemExclusionState, auditExclusions, handleUpdateAuditExclusions, currentBrand, setCurrentBrandId, getCollectionPath, getDocPath, dailyLoginCount, yesterdayLoginCount, securityConfig, featureFlags, therapistModuleEnabled, isOnline, isLowPowerMode, trackTargetEditorRead, currentDeviceTrust, currentSecurityAccountKey, manageDeviceSecurityAction, reviewDeviceApprovalAction, updateTelegramSecurityAlertConfig, manageApplicationAccountAction, manageAdministrativeSettingAction, manageManagerOrganizationAction, manageManagementDelegationAction, updateModulePermissions, manageActivityPlanAction, manageActivityQuantityAction, manageActivityPerformanceAction, manageActivityPersonalAction, manageStoreDailyReportAction, updateProjectionContext, updateStoreSchedule, getProductionHealthSnapshotAction, publishedSystemVersion, publishedSystemRelease, isDeviceSecuritySuperAdmin, openDeviceApprovalPanel, openDailyAudit, deviceApprovalActionSummary, loginDirectory, fetchGlobalData, managers, delegations, activeDelegations, delegationAccess, accessibleStores, officialStores, delegatedStores, refreshDelegations, canAccessStore, canEditStoreReport, getActiveDelegationForStore, directorLevel, directorPermissionProfile, canDirectorAccessView]); // ★ 依賴陣列也要加
   
   const memoizedViews = useMemo(() => {
     return (
@@ -4974,6 +5769,7 @@ export default function App() {
           {activeView === "audit" && canDirectorAccessView("audit") && <AuditView auditType={auditType} setAuditType={setAuditType} />}
           {activeView === "history" && canDirectorAccessView("history") && <HistoryView />}
           {activeView === "input" && canDirectorAccessView("input") && <InputView />}
+          {activeView === "activity-plans" && canDirectorAccessView("activity-plans") && <ActivityPlanView />}
           {activeView === "logs" && canDirectorAccessView("logs") && <SystemMonitor />}
           {activeView === "settings" && canDirectorAccessView("settings") && (
             adminCredentialSourceState.status === "ready" && adminCredentialSourceState.view === "settings" && adminCredentialSourceState.brandId === currentBrandId
@@ -5394,7 +6190,7 @@ if (isUpdating) {
       )}
 
       <div className={`flex min-h-screen bg-[#F9F8F6] text-stone-600 font-sans selection:bg-stone-200 selection:text-stone-800 overflow-x-hidden transition-all duration-300 ${!isOnline ? 'mt-9' : 'mt-0'} ${isLowPowerMode ? 'pb-24' : ''}`}>
-        <Sidebar activeView={activeView} setActiveView={handleProtectedSetActiveView} isSidebarOpen={isSidebarOpen} setSidebarOpen={setSidebarOpen} user={user} userRole={userRole} onLogout={() => handleLogout()} permissions={permissions} currentUser={currentUser} canAccessView={canDirectorAccessView} />
+        <Sidebar activeView={activeView} setActiveView={handleProtectedSetActiveView} isSidebarOpen={isSidebarOpen} setSidebarOpen={setSidebarOpen} user={user} userRole={userRole} onLogout={() => handleLogout()} permissions={navigationPermissions} currentUser={currentUser} canAccessView={canDirectorAccessView} />
         <div className={`flex-1 flex flex-col transition-all duration-500 w-full max-w-full ${isSidebarOpen ? "md:ml-64" : "md:ml-20"} ml-0`}>
           <header className="bg-white/80 backdrop-blur-md border-b border-stone-200 sticky top-0 z-40 px-4 md:px-8 py-3 md:h-20 shadow-sm shadow-stone-200/50 shrink-0 transition-all">
             {/* Desktop Header */}
@@ -5459,9 +6255,9 @@ if (isUpdating) {
                     title={currentDeviceTrust.deviceShort ? `裝置碼：${currentDeviceTrust.deviceShort}` : "目前裝置狀態"}
                   >
                     <span className="2xl:hidden truncate">
-                      {currentDeviceTrust.status === "blocked" ? "⛔ 已停用" : currentDeviceTrust.status === "reverify_required" ? "⚠ 需重驗" : currentDeviceTrust.status === "observing" ? "⚠ 觀察中" : currentDeviceTrust.status === "suspicious" ? "⚠ 待主管確認" : currentDeviceTrust.status === "new" ? "⚠ 待確認" : currentDeviceTrust.status === "trusted" ? "🛡 已信任" : "確認中"}
+                      {currentDeviceTrust.status === "blocked" ? "⛔ 已停用" : currentDeviceTrust.status === "reverify_required" ? "⚠ 需重驗" : currentDeviceTrust.status === "observing" ? "⚠ 觀察中" : currentDeviceTrust.status === "suspicious" ? "⚠ 待主管確認" : currentDeviceTrust.status === "new" ? (userRole === "therapist" && !currentDeviceTrust.approvalRequestId && Array.isArray(securityConfig?.deviceApprovalRoles) && !securityConfig.deviceApprovalRoles.includes("therapist") ? "新裝置（免確認）" : "⚠ 待確認") : currentDeviceTrust.status === "exempt" ? "新裝置（免確認）" : currentDeviceTrust.status === "trusted" ? "🛡 已信任" : "確認中"}
                     </span>
-                    <span className="hidden 2xl:inline">{currentDeviceTrust.label}</span>
+                    <span className="hidden 2xl:inline">{currentDeviceTrust.status === "new" && userRole === "therapist" && !currentDeviceTrust.approvalRequestId && Array.isArray(securityConfig?.deviceApprovalRoles) && !securityConfig.deviceApprovalRoles.includes("therapist") ? "新裝置（免確認）" : currentDeviceTrust.label}</span>
                   </div>
                 )}
 
@@ -5536,8 +6332,10 @@ if (isUpdating) {
                             : currentDeviceTrust.status === "suspicious"
                               ? "⚠ 待主管確認"
                               : currentDeviceTrust.status === "new"
-                                ? "⚠ 待確認"
-                                : currentDeviceTrust.status === "trusted"
+                                ? (userRole === "therapist" && !currentDeviceTrust.approvalRequestId && Array.isArray(securityConfig?.deviceApprovalRoles) && !securityConfig.deviceApprovalRoles.includes("therapist") ? "新裝置（免確認）" : "⚠ 待確認")
+                                : currentDeviceTrust.status === "exempt"
+                                  ? "新裝置（免確認）"
+                                  : currentDeviceTrust.status === "trusted"
                                   ? "🛡 已信任"
                                   : "確認中"}
                     </div>
@@ -5586,7 +6384,7 @@ if (isUpdating) {
               </div>
             </div>
           </header>
-          <MobileTopNav activeView={activeView} setActiveView={handleProtectedSetActiveView} permissions={permissions} userRole={userRole} onLogout={() => handleLogout()} canAccessView={canDirectorAccessView} />
+          <MobileTopNav activeView={activeView} setActiveView={handleProtectedSetActiveView} permissions={navigationPermissions} userRole={userRole} onLogout={() => handleLogout()} canAccessView={canDirectorAccessView} />
           
           {memoizedViews}
           

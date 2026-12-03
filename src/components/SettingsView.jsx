@@ -108,10 +108,51 @@ const PERMISSION_ROLE_COLUMNS = [
   },
 ];
 
+// Activity Sales actions are separate from menu access. Missing legacy settings
+// normalize to this empty matrix, so a rollout never invents a permission grant.
+const ACTIVITY_SALES_ACTIONS = [
+  { id: "view", label: "查看" }, { id: "create", label: "建立" }, { id: "edit", label: "編輯" },
+  { id: "publish", label: "發布" },
+  { id: "changeTarget", label: "調整目標" }, { id: "changeStores", label: "調整店家" }, { id: "extend", label: "延長" },
+  { id: "terminate", label: "終止" }, { id: "close", label: "結案" }, { id: "approveCloseRevision", label: "核准結案修訂" },
+];
+// Preserve stored legacy grants when saving another action, but do not display
+// unused submit/approve controls after the Owner's direct-publish decision.
+const ACTIVITY_SALES_LEGACY_ACTION_IDS = ["submit", "approve"];
+const ACTIVITY_SALES_ACTION_IDS = new Set([
+  ...ACTIVITY_SALES_ACTIONS.map((action) => action.id),
+  ...ACTIVITY_SALES_LEGACY_ACTION_IDS,
+]);
+const ACTIVITY_SALES_ROLE_COLUMNS = [{ id: "director", label: getRoleLabel("director") }, ...PERMISSION_ROLE_COLUMNS.map(({ id, label }) => ({ id, label }))];
+const emptyActivitySalesActionsByRole = () => ({
+  ...Object.fromEntries(ACTIVITY_SALES_ROLE_COLUMNS.map(({ id }) => [id, []])),
+  directorLevels: Object.fromEntries(DIRECTOR_PERMISSION_LEVEL_OPTIONS.filter(({ id }) => id !== "super_admin").map(({ id }) => [id, []])),
+});
+const normalizeActivitySalesActionsByRole = (raw = {}) => {
+  const source = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+  const sourceLevels = source.directorLevels && typeof source.directorLevels === "object" && !Array.isArray(source.directorLevels) ? source.directorLevels : {};
+  const normalizeActions = (value) => [...new Set((Array.isArray(value) ? value : []).filter((actionId) => typeof actionId === "string" && ACTIVITY_SALES_ACTION_IDS.has(actionId.trim())).map((actionId) => actionId.trim()))].sort();
+  const normalized = emptyActivitySalesActionsByRole();
+  ACTIVITY_SALES_ROLE_COLUMNS.forEach(({ id }) => { normalized[id] = normalizeActions(source[id]); });
+  Object.keys(normalized.directorLevels).forEach((levelId) => { normalized.directorLevels[levelId] = normalizeActions(sourceLevels[levelId]); });
+  return normalized;
+};
+
+// Stage P0: retain explicitly configured director-level grants on save.
+// The Backend intersects them with director role grants and hard-limits viewer
+// to view. Never grant missing levels implicitly or silently clear valid levels.
+const ACTIVITY_DIRECTOR_LEVEL_COLUMNS = DIRECTOR_PERMISSION_LEVEL_OPTIONS
+  .filter(({ id }) => id !== "super_admin");
+const canonicalActivitySalesActionsByRole = (raw = {}) => {
+  const normalized = normalizeActivitySalesActionsByRole(raw);
+  normalized.directorLevels.viewer = normalized.directorLevels.viewer.filter((action) => action === "view");
+  return normalized;
+};
+
 const SettingsView = () => {
   const {
     targets, setTargets, showToast, managers, managerOrder, storeAccounts,
-    userRole, permissions, currentUser,
+    userRole, permissions, permissionContext, currentUser,
     getDocPath, getCollectionPath,
     currentBrand, securityConfig, featureFlags,
     currentDeviceTrust,
@@ -127,6 +168,13 @@ const SettingsView = () => {
   const [activePermissionRole, setActivePermissionRole] = useState("");
   const [permissionMatrixTouched, setPermissionMatrixTouched] = useState(false);
   const [directorPermissionMatrixTouched, setDirectorPermissionMatrixTouched] = useState(false);
+  const [activitySalesPermissionMatrixTouched, setActivitySalesPermissionMatrixTouched] = useState(false);
+  const activitySalesDraftRef = useRef({
+    scopeKey: "",
+    dirty: false,
+    baseRevision: 0,
+    saveAttempt: 0,
+  });
   const [activeDirectorPermissionLevel, setActiveDirectorPermissionLevel] = useState("operation_admin");
   const [localManagers, setLocalManagers] = useState(managers || {});
   const [localManagerOrder, setLocalManagerOrder] = useState(normalizeManagerOrder(managers || {}, managerOrder));
@@ -171,6 +219,20 @@ const SettingsView = () => {
     return { brandKey: key, brandLabel: label };
   }, [currentBrand]);
 
+  // This UI-only scope never grants permissions. It merely keeps an unsaved
+  // Activity matrix draft attached to the same App-published authority context.
+  const activitySalesDraftScopeKey = useMemo(() => {
+    const brandId = String(typeof currentBrand === "string" ? currentBrand : currentBrand?.id || "").trim().toLowerCase();
+    const uid = String(user?.uid || "").trim();
+    const roleId = String(userRole || "").trim().toLowerCase();
+    const accountId = String(currentUser?.securityAccountId || currentUser?.id || currentUser?.accountId || "").trim();
+    const contextBrandId = String(permissionContext?.brandId || "").trim().toLowerCase();
+    const contextPrincipalKey = String(permissionContext?.principalKey || "").trim();
+    const principalKey = uid && brandId && roleId && accountId ? `${uid}:${brandId}:${roleId}:${accountId}` : "";
+    if (permissionContext?.status !== "ready" || !principalKey || contextBrandId !== brandId || contextPrincipalKey !== principalKey) return "";
+    return principalKey;
+  }, [currentBrand, user?.uid, userRole, currentUser?.securityAccountId, currentUser?.id, currentUser?.accountId, permissionContext]);
+
   const effectiveDirectorLevelPermissions = useMemo(
     () => normalizeDirectorLevelPermissionMap(localPermissions?.directorLevels || {}),
     [localPermissions?.directorLevels]
@@ -193,12 +255,37 @@ const SettingsView = () => {
     }
   }, [managers, managerOrder]);
   useEffect(() => {
-    if (permissions) {
+    if (!permissions) return;
+    const incomingRevision = Math.max(0, Number(permissions?.revision || 0));
+    const draft = activitySalesDraftRef.current;
+
+    if (!activitySalesDraftScopeKey || draft.scopeKey !== activitySalesDraftScopeKey) {
+      activitySalesDraftRef.current = { scopeKey: activitySalesDraftScopeKey, dirty: false, baseRevision: incomingRevision, saveAttempt: draft.saveAttempt };
       setLocalPermissions(permissions);
       setPermissionMatrixTouched(false);
       setDirectorPermissionMatrixTouched(false);
+      setActivitySalesPermissionMatrixTouched(false);
+      return;
     }
-  }, [permissions]);
+
+    if (draft.dirty) {
+      if (incomingRevision > draft.baseRevision) {
+        activitySalesDraftRef.current = { ...draft, dirty: false, baseRevision: incomingRevision };
+        setLocalPermissions(permissions);
+        setActivitySalesPermissionMatrixTouched(false);
+        showToast("活動權限已由較新權威版本更新，未儲存變更未被保存。", "error");
+      }
+      return;
+    }
+
+    if (incomingRevision < draft.baseRevision) return;
+
+    activitySalesDraftRef.current = { ...draft, baseRevision: incomingRevision };
+    setLocalPermissions(permissions);
+    setPermissionMatrixTouched(false);
+    setDirectorPermissionMatrixTouched(false);
+    setActivitySalesPermissionMatrixTouched(false);
+  }, [permissions, activitySalesDraftScopeKey, showToast]);
   useEffect(() => { 
     if (targets) {
       const newAspResult = validPositiveSetting(targets?.newASP);
@@ -998,6 +1085,84 @@ const SettingsView = () => {
     }
   };
 
+  const toggleActivitySalesAction = (scopeId, actionId, levelId = "") => {
+    if (!ACTIVITY_SALES_ACTION_IDS.has(actionId) || (levelId && (
+      !ACTIVITY_DIRECTOR_LEVEL_COLUMNS.some(({ id }) => id === levelId) ||
+      (levelId === "viewer" && actionId !== "view")
+    ))) return;
+    if (!activitySalesDraftScopeKey) {
+      showToast("活動權限資料尚未完成驗證，暫時無法修改。", "error");
+      return;
+    }
+    const currentRevision = Math.max(0, Number(localPermissions?.revision || 0));
+    activitySalesDraftRef.current = {
+      ...activitySalesDraftRef.current,
+      scopeKey: activitySalesDraftScopeKey,
+      dirty: true,
+      baseRevision: currentRevision,
+    };
+    setActivitySalesPermissionMatrixTouched(true);
+    setLocalPermissions((previous) => {
+      const activitySalesActionsByRole = normalizeActivitySalesActionsByRole(previous?.activitySalesActionsByRole);
+      const current = levelId ? activitySalesActionsByRole.directorLevels[levelId] : activitySalesActionsByRole[scopeId];
+      const updated = current.includes(actionId) ? current.filter((id) => id !== actionId) : [...current, actionId].sort();
+      if (levelId) activitySalesActionsByRole.directorLevels[levelId] = updated;
+      else activitySalesActionsByRole[scopeId] = updated;
+      return { ...previous, activitySalesActionsByRole };
+    });
+  };
+
+  const handleSaveActivitySalesPermissions = async () => {
+    const nextPermissions = { ...localPermissions, activitySalesActionsByRole: canonicalActivitySalesActionsByRole(localPermissions?.activitySalesActionsByRole) };
+    const saveScopeKey = activitySalesDraftScopeKey;
+    const expectedRevision = Math.max(0, Number(nextPermissions?.revision || 0));
+    const saveAttempt = activitySalesDraftRef.current.saveAttempt + 1;
+    if (!saveScopeKey) {
+      showToast("活動權限資料尚未完成驗證，請重新載入後再儲存。", "error");
+      return;
+    }
+    activitySalesDraftRef.current = {
+      ...activitySalesDraftRef.current,
+      scopeKey: saveScopeKey,
+      dirty: true,
+      baseRevision: expectedRevision,
+      saveAttempt,
+    };
+    try {
+      if (typeof updateModulePermissions !== "function") throw new Error("模組權限安全服務尚未就緒");
+      const result = await updateModulePermissions(nextPermissions);
+      const responseRevision = Math.max(0, Number(result?.permissions?.revision || 0));
+      const isCurrentSave = result?.contextApplied === true
+        && activitySalesDraftRef.current.saveAttempt === saveAttempt
+        && activitySalesDraftRef.current.scopeKey === saveScopeKey
+        && activitySalesDraftScopeKey === saveScopeKey
+        && responseRevision > expectedRevision;
+      if (!isCurrentSave || !result?.permissions) {
+        showToast("權限回應已過期或尚未完成確認，請重新載入後確認。", "error");
+        return;
+      }
+      activitySalesDraftRef.current = { ...activitySalesDraftRef.current, dirty: false, baseRevision: responseRevision };
+      setLocalPermissions(result.permissions);
+      setActivitySalesPermissionMatrixTouched(false);
+      showToast(`${brandLabel}權限設定已更新`, "success");
+      if (fetchGlobalData) fetchGlobalData();
+    } catch (error) {
+      console.error("Activity Sales 操作權限更新失敗:", error);
+      if (error?.status === 409 && error?.result?.currentPermissions) {
+        const currentScope = activitySalesDraftRef.current.scopeKey === saveScopeKey && activitySalesDraftScopeKey === saveScopeKey;
+        if (currentScope) {
+          const conflictRevision = Math.max(0, Number(error.result.currentPermissions?.revision || 0));
+          activitySalesDraftRef.current = { ...activitySalesDraftRef.current, dirty: false, baseRevision: conflictRevision };
+          setLocalPermissions(error.result.currentPermissions);
+          setActivitySalesPermissionMatrixTouched(false);
+          showToast("權限設定已被其他管理者更新，請重新載入最新設定後再儲存。", "error");
+        }
+        return;
+      }
+      showToast(error?.result?.message || error?.message || "更新失敗", "error");
+    }
+  };
+
   const handleSaveSecurityConfig = async () => { 
     try {
       const lowPowerIdleMinutes = Math.max(1, Number(localSecurityConfig.lowPowerIdleMinutes || 30));
@@ -1776,6 +1941,35 @@ const SettingsView = () => {
                    loadingText="儲存中…">
                     儲存模組權限
                   </AsyncActionButton>
+                </div>
+              </div>
+            </Card>
+
+            <Card title="活動銷售權限設定">
+              <div className="space-y-4">
+                <div className="rounded-2xl border border-[#F3DFB8] bg-[#FFF9EF] p-4">
+                  <p className="text-sm font-black text-[#5A4225]">依職務勾選可使用的活動功能。</p>
+                  <p className="mt-1 text-xs font-bold text-[#7C7063]">要在選單顯示活動方案，請先在上方「模組權限」勾選該職務的「活動方案」並儲存；這裡設定進入後的活動操作範圍。</p>
+                  {PERMISSION_ROLE_COLUMNS.filter((role) => normalizeActivitySalesActionsByRole(localPermissions?.activitySalesActionsByRole)[role.id].includes("view") && !(permissions?.[role.id] || []).includes("activity-plans")).map((role) => <p key={role.id} className="mt-1 text-xs font-bold text-amber-700">{role.label}已勾選活動查看，但尚未開啟活動方案頁面。</p>)}
+                  <p className="mt-1 text-xs font-bold text-[#7C7063]">「高階主管」欄位直接控制所有高階主管的活動操作；不再有第二層主管細分權限。</p>
+                </div>
+                <div className="overflow-auto rounded-2xl border border-[#EFE7DA] bg-white shadow-inner">
+                  <div className="min-w-[760px]">
+                    <p className="border-b border-[#EFE7DA] bg-[#FFFCF7] px-4 py-3 text-sm font-black text-[#5A4225]">活動功能權限</p>
+                    <table className="w-full text-left text-sm border-separate border-spacing-0">
+                      <thead><tr><th className="sticky left-0 top-0 z-30 border-b border-r border-[#E8DDCC] bg-[#FFFCF7] p-3 font-black text-[#7C7063]">操作</th>{ACTIVITY_SALES_ROLE_COLUMNS.map((role) => <th key={role.id} className="sticky top-0 z-20 border-b border-[#E8DDCC] bg-[#FFF7DF] p-3 text-center font-black text-[#5A4225]">{role.label}</th>)}</tr></thead>
+                      <tbody className="divide-y divide-stone-100">
+                        {ACTIVITY_SALES_ACTIONS.map((action) => <tr key={action.id}><td className="sticky left-0 z-10 border-r border-[#EFE7DA] bg-[#FFFCF7] p-3 font-bold text-[#4D4338]">{action.label}</td>{ACTIVITY_SALES_ROLE_COLUMNS.map((role) => {
+                          const checked = normalizeActivitySalesActionsByRole(localPermissions?.activitySalesActionsByRole)[role.id].includes(action.id);
+                          return <td key={`${action.id}_${role.id}`} className="p-3 text-center"><input type="checkbox" checked={checked} disabled={!activitySalesDraftScopeKey} onChange={() => toggleActivitySalesAction(role.id, action.id)} aria-label={`${role.label}｜${action.label}`} className="h-5 w-5 cursor-pointer rounded border-stone-300 disabled:cursor-not-allowed disabled:opacity-40" /></td>;
+                        })}</tr>)}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+                <div className="flex flex-col gap-3 rounded-2xl border border-[#E8C77A] bg-[#FFFCF7] p-4 md:flex-row md:items-center md:justify-between">
+                  <div><p className={`text-xs font-black ${activitySalesPermissionMatrixTouched ? "text-[#B7863D]" : "text-[#7C7063]"}`}>{activitySalesPermissionMatrixTouched ? "有尚未儲存的權限變更" : "目前沒有尚未儲存的權限變更"}</p><p className="mt-1 text-[10px] font-bold text-[#A69C91]">每個品牌獨立保存職務的活動操作範圍。</p></div>
+                  <AsyncActionButton type="button" onClick={handleSaveActivitySalesPermissions} disabled={!activitySalesPermissionMatrixTouched} className="w-full rounded-xl border border-[#E8C77A] bg-gradient-to-r from-[#FFF7DF] via-[#F7E8C6] to-[#EACB86] px-6 py-3 text-sm font-black text-[#5A4225] shadow-sm disabled:opacity-45 md:w-auto" loadingText="儲存中…"><Save size={16} /> 儲存權限設定</AsyncActionButton>
                 </div>
               </div>
             </Card>

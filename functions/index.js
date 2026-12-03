@@ -153,6 +153,46 @@ const { createModulePermissionsFunctions } = require("./modulePermissions");
 const modulePermissionsFunctions = createModulePermissionsFunctions({ admin, db });
 exports.manageModulePermissions = modulePermissionsFunctions.manageModulePermissions;
 
+// Activity Sales V1 Plan MVP: one trusted command surface; Browser Rules keep
+// the namespace deny-only and this does not register lifecycle/quantity actions.
+const { createActivityPlanAuthorityFunctions } = require("./activityPlanAuthority");
+const activityPlanAuthorityFunctions = createActivityPlanAuthorityFunctions({ admin, db });
+exports.manageActivityPlan = activityPlanAuthorityFunctions.manageActivityPlan;
+
+// Activity Quantity is a separate server-only command. It reuses verified daily-report
+// store scope and does not alter financial daily_reports or Activity Plan action grants.
+const { createActivityQuantityAuthorityFunctions } = require("./activityQuantityAuthority");
+const activityQuantityAuthorityFunctions = createActivityQuantityAuthorityFunctions({ admin, db });
+exports.manageActivityQuantity = activityQuantityAuthorityFunctions.manageActivityQuantity;
+
+// Store daily-report transaction/OCC foundation. Phase A is not a UI cutover:
+// existing InputView/HistoryView Browser writers remain unchanged until their
+// trusted-transport migration and Firestore Rules release are verified together.
+const { createDailyReportWriteAuthorityFunctions } = require("./dailyReportWriteAuthority");
+const dailyReportWriteAuthorityFunctions = createDailyReportWriteAuthorityFunctions({ admin, db });
+exports.manageStoreDailyReport = dailyReportWriteAuthorityFunctions.manageStoreDailyReport;
+
+// Activity Performance is a read-only view over trusted Activity quantity records.
+// It does not change daily-report, financial, ranking, or lifecycle data.
+const { createActivityPerformanceAuthorityFunctions } = require("./activityPerformanceAuthority");
+const activityPerformanceAuthorityFunctions = createActivityPerformanceAuthorityFunctions({ admin, db });
+exports.manageActivityPerformance = activityPerformanceAuthorityFunctions.manageActivityPerformance;
+
+// Personal goals and ranking share verified application identity and scope.
+const { createPersonalRequestAuthority } = require("./activityPersonalRequestAuthority.cjs");
+const { FieldValue: PersonalFieldValue } = require("firebase-admin/firestore");
+const { validateApplicationClaims: validatePersonalClaims } = require("./accountAuthority");
+const { verifyPersonalActivityActor } = require("./deviceApproval");
+const { resolveActivityViewScope } = require("./activityViewScope");
+const { normalizeStoreLifecycleCore: normalizePersonalStore } = require("./storeLifecycle");
+exports.manageActivityPersonal = onRequest({ cors: true, timeoutSeconds: 20, memory: "256MiB" }, createPersonalRequestAuthority({
+  db, admin, requireAuth: requireFirebaseRequestAuth, validateClaims: validatePersonalClaims,
+  verifyTrusted: verifyTrustedApplicationActor, verifyTherapist: verifyPersonalActivityActor,
+  brandSetting: getDeviceSecurityBrandSettingDoc, brandCollection: getDeviceSecurityBrandCollection,
+  resolveScope: resolveActivityViewScope, normalizeStore: normalizePersonalStore,
+  serverTimestamp: () => PersonalFieldValue.serverTimestamp(),
+}));
+
 // ==========================================
 // ★ P0-FINAL-1D-A1：Administrative Settings Authority
 // security_config / feature_flags / kpi_targets / system_version 的 Browser writer 收斂至 Backend。
@@ -10061,7 +10101,7 @@ async function handleUserCountChange(change) {
   const increment = isDocCreated ? 1 : -1;
 
   return statsRef.set({
-    totalUsers: admin.firestore.FieldValue.increment(increment)
+    totalUsers: PersonalFieldValue.increment(increment)
   }, { merge: true });
 }
 
@@ -10077,7 +10117,7 @@ exports.onStoreAccountChange = functions.firestore.document("brands/{brandId}/se
      const afterCount = (afterData.accounts || []).length;
      const diff = afterCount - beforeCount;
      if (diff === 0) return null;
-     return db.collection("public_info").doc("stats").set({ totalUsers: admin.firestore.FieldValue.increment(diff) }, { merge: true });
+     return db.collection("public_info").doc("stats").set({ totalUsers: PersonalFieldValue.increment(diff) }, { merge: true });
 });
 
 exports.onManagerAuthChange = functions.firestore.document("brands/{brandId}/settings/manager_auth").onWrite(async (change) => {
@@ -10087,7 +10127,7 @@ exports.onManagerAuthChange = functions.firestore.document("brands/{brandId}/set
      const afterCount = Object.keys(afterData).length;
      const diff = afterCount - beforeCount;
      if (diff === 0) return null;
-     return db.collection("public_info").doc("stats").set({ totalUsers: admin.firestore.FieldValue.increment(diff) }, { merge: true });
+     return db.collection("public_info").doc("stats").set({ totalUsers: PersonalFieldValue.increment(diff) }, { merge: true });
 });
 
 

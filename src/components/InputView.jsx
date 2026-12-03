@@ -1,6 +1,6 @@
 // src/components/InputView.jsx
 /* eslint-disable react-hooks/exhaustive-deps */
-import React, { useState, useEffect, useContext, useMemo, useCallback } from "react";
+import React, { useState, useEffect, useContext, useMemo, useCallback, useRef } from "react";
 import { 
   FileText, Upload, DollarSign,
   RotateCcw, Activity, AlertCircle, X, CheckCircle, User, Star, Bug,
@@ -8,17 +8,24 @@ import {
   WifiOff 
 } from "lucide-react";
 import { 
-  setDoc, doc, serverTimestamp, getDocFromServer 
+  setDoc, doc, serverTimestamp, getDocFromServer
 } from "firebase/firestore";
 
 import { parseNumber, formatNumber, toStandardDateFormat, sortManagerNames, sortStoreNames, sortManagersByOrgOrder, sortStoresByOrgOrder } from "../utils/helpers";
 import { calculateTherapistReportTotalRevenue, isAnniuTherapistReportBrand } from "../utils/therapistReportContract";
 import { classifyDailyReportDate, formatReportMonthDay, getCurrentTaipeiReportDate } from "../utils/dailyReportDateSafety";
+import { activityQuantityAmount, applyActivityQuantitySave, buildActivityQuantitySaveRequest, makeActivityQuantityContextKey, mergeActivityQuantityContext, normalizeActivityQuantityInput } from "../utils/activityQuantityUI";
+import { normalizeStoreLifecycleCore } from "../utils/storeLifecycle.js";
+import { parseStoreDailyReportPreflight, buildStoreDailyReportSubmit, validateStoreDailyReportReadback } from "../utils/dailyReportWriterClient.mjs";
 import { AppContext } from "../AppContext";
 import { ViewWrapper, Card } from "./SharedUI";
 import SmartDatePicker from "./SmartDatePicker";
+import PersonalActivityReport from "./PersonalActivityReport";
 
 const getReportTodayString = () => getCurrentTaipeiReportDate();
+
+// Store report prepare/submit is authorized by the Backend. No client-side
+// cross-store daily_reports scan, persistent listener, or polling.
 
 const buildDateSafetyBlock = (decision) => {
   if (decision?.status === "SAME_DAY_BEFORE_CUTOFF") {
@@ -101,9 +108,9 @@ const formatTherapistStoreLabel = (value = "") => {
 // ============================================================================
 const StoreInputView = () => {
   const {
-    currentUser, userRole, managers, officialManagers, managerOrder, inputDate, setInputDate, showToast, logActivity, rawData,
+    currentUser, userRole, managers, officialManagers, managerOrder, inputDate, setInputDate, showToast, logActivity,
     getCollectionPath, currentBrand, isOnline, accessibleStores = [], delegatedStores = [],
-    canEditStoreReport, getActiveDelegationForStore
+    canEditStoreReport, getActiveDelegationForStore, manageActivityQuantityAction, manageStoreDailyReportAction
   } = useContext(AppContext);
 
   const [selectedManager, setSelectedManager] = useState("");
@@ -118,7 +125,16 @@ const StoreInputView = () => {
   const [showConfirmModal, setShowConfirmModal] = useState(false); 
   const [showDateWarningModal, setShowDateWarningModal] = useState(false); 
   const [dateSafetyBlock, setDateSafetyBlock] = useState(null);
-  const [existingReportId, setExistingReportId] = useState(null); 
+  const [existingReportId, setExistingReportId] = useState(null);
+  const [reportPreflight, setReportPreflight] = useState(null);
+  const [isResolvingReport, setIsResolvingReport] = useState(false);
+  const reportLookupBusyRef = useRef(false);
+  const reportPendingRequestRef = useRef(null);
+  const reportFormRevisionRef = useRef(0);
+  const [activityQuantityData, setActivityQuantityData] = useState({ contextKey: "", rows: {} });
+  const [activityQuantityLoadState, setActivityQuantityLoadState] = useState("idle");
+  const [activityQuantityError, setActivityQuantityError] = useState("");
+  const activityQuantityEpochRef = useRef(0);
   
   const LABELS = {
     cash: "現金業績", accrual: "總權責業績 (自動計算)", operationalAccrual: "操作權責 (技術)",
@@ -129,6 +145,17 @@ const StoreInputView = () => {
   const today = getReportTodayString();
   const dateSafety = classifyDailyReportDate(inputDate);
   const isBackfillDate = dateSafety.status === "BACKFILL";
+  const reportBrandId = typeof currentBrand === "string" ? currentBrand : currentBrand?.id || "unknown";
+  const reportScopeKey = `${reportBrandId}|${toStandardDateFormat(inputDate).replace(/\//g, "-")}|${selectedStore}`;
+  const reportScopeRef = useRef(reportScopeKey);
+  reportScopeRef.current = reportScopeKey;
+
+  useEffect(() => {
+    setReportPreflight(null);
+    setExistingReportId(null);
+    setShowConfirmModal(false);
+    setShowDateWarningModal(false);
+  }, [reportScopeKey]);
 
   const brandPrefix = useMemo(() => {
     if (!currentBrand) return "CYJ";
@@ -216,8 +243,10 @@ const StoreInputView = () => {
         showToast("⚠️ 人數不可能超過 99 人，請確認是否誤填為業績金額！", "error");
         return;
       }
+      reportFormRevisionRef.current += 1;
       setFormData(prev => ({ ...prev, [key]: rawValue }));
     } else {
+      reportFormRevisionRef.current += 1;
       setFormData(prev => ({ ...prev, [key]: formatNumber(rawValue) }));
     }
   };
@@ -249,8 +278,134 @@ const StoreInputView = () => {
     else if (selectedStore && !availableStores.includes(selectedStore)) setSelectedStore("");
   }, [availableStores, selectedStore]);
 
+  const activityQuantityContext = useMemo(() => ({
+    brandId: typeof currentBrand === "string" ? currentBrand : currentBrand?.id,
+    storeId: selectedStore,
+    operationalDate: toStandardDateFormat(inputDate).replace(/\//g, "-"),
+  }), [currentBrand, selectedStore, inputDate]);
+  const activityQuantityContextKey = makeActivityQuantityContextKey(activityQuantityContext);
+  const activityQuantityRows = activityQuantityData.contextKey === activityQuantityContextKey
+    ? activityQuantityData.rows
+    : {};
+
+  const activityQuantityErrorMessage = useCallback((error) => {
+    const code = String(error?.code || error?.result?.code || "");
+    if (code === "revision_conflict") return "資料已被其他使用者更新，請先重新讀取後再決定是否修改。";
+    if (code === "store_scope_denied" || code.endsWith("store_scope_unavailable")) return "目前身份沒有此門市的活動回報授權。";
+    if (code === "quantity_invalid") return "銷售組數必須是非負整數。";
+    return "活動銷售回報無法完成，資料尚未寫入。";
+  }, []);
+
+  const loadActivityQuantityContext = useCallback(async ({ replaceDrafts = false } = {}) => {
+    const context = activityQuantityContext;
+    const contextKey = makeActivityQuantityContextKey(context);
+    const epoch = ++activityQuantityEpochRef.current;
+    if (!context.storeId || !context.operationalDate || !context.brandId) {
+      setActivityQuantityData({ contextKey, rows: {} });
+      setActivityQuantityLoadState("idle");
+      setActivityQuantityError("");
+      return;
+    }
+    if (!isOnline) {
+      // Offline must not discard a quantity draft for the same store/date.
+      setActivityQuantityData((previous) => previous.contextKey === contextKey ? previous : { contextKey, rows: {} });
+      setActivityQuantityLoadState("error");
+      setActivityQuantityError("目前離線，無法讀取活動銷售回報。");
+      return;
+    }
+    setActivityQuantityLoadState("loading");
+    setActivityQuantityError("");
+    try {
+      const result = await manageActivityQuantityAction({
+        action: "read_quantity_context",
+        includePersonalDetails: true,
+        storeId: context.storeId,
+        operationalDate: context.operationalDate,
+      });
+      if (epoch !== activityQuantityEpochRef.current || contextKey !== makeActivityQuantityContextKey(activityQuantityContext)) return;
+      if (result?.ok !== true || !Array.isArray(result.activities)) throw new Error("activity_quantity_context_invalid");
+      setActivityQuantityData((previous) => ({
+        contextKey,
+        rows: mergeActivityQuantityContext(result.activities, previous.contextKey === contextKey ? previous.rows : {}, { replaceDrafts }),
+      }));
+      setActivityQuantityLoadState("ready");
+    } catch (error) {
+      if (epoch !== activityQuantityEpochRef.current || contextKey !== makeActivityQuantityContextKey(activityQuantityContext)) return;
+      // Keep unsent quantity drafts in memory for a same-context retry, but
+      // render none while the server has not verified current eligibility.
+      setActivityQuantityData((previous) => previous.contextKey === contextKey ? previous : { contextKey, rows: {} });
+      setActivityQuantityLoadState("error");
+      setActivityQuantityError(activityQuantityErrorMessage(error));
+    }
+  }, [activityQuantityContext, activityQuantityErrorMessage, isOnline, manageActivityQuantityAction]);
+
+  useEffect(() => {
+    loadActivityQuantityContext();
+    return () => { activityQuantityEpochRef.current += 1; };
+  }, [loadActivityQuantityContext]);
+
+  const updateActivityQuantityDraft = (planId, value) => {
+    const normalized = normalizeActivityQuantityInput(value);
+    if (normalized === null) return;
+    setActivityQuantityData((previous) => previous.contextKey !== activityQuantityContextKey ? previous : ({
+      ...previous,
+      rows: {
+        ...previous.rows,
+        [planId]: { ...previous.rows[planId], draft: normalized, dirty: true, saveState: previous.rows[planId].saveState === "saving" ? "saving" : "idle", saveError: "" },
+      },
+    }));
+  };
+
+  const saveActivityQuantity = async (planId, { silent = false } = {}) => {
+    const contextKey = activityQuantityContextKey;
+    const row = activityQuantityRows[planId];
+    const prepared = buildActivityQuantitySaveRequest({ row, context: activityQuantityContext });
+    if (!prepared) return false;
+    setActivityQuantityData((previous) => previous.contextKey !== contextKey ? previous : ({
+      ...previous,
+      rows: { ...previous.rows, [planId]: { ...previous.rows[planId], requestId: prepared.requestId, saveState: "saving", saveError: "" } },
+    }));
+    try {
+      const result = await manageActivityQuantityAction(prepared.request);
+      if (contextKey !== makeActivityQuantityContextKey(activityQuantityContext)) return;
+      const saved = result?.quantity;
+      if (!saved || saved.planId !== planId || !Number.isInteger(saved.revision)) throw new Error("quantity_response_invalid");
+      setActivityQuantityData((previous) => previous.contextKey !== contextKey ? previous : ({
+        ...previous,
+        rows: {
+          ...previous.rows,
+          [planId]: applyActivityQuantitySave(previous.rows[planId], saved, row.draft),
+        },
+      }));
+      if (!silent) showToast("活動銷售組數已儲存", "success");
+      return true;
+    } catch (error) {
+      if (contextKey !== makeActivityQuantityContextKey(activityQuantityContext)) return;
+      setActivityQuantityData((previous) => previous.contextKey !== contextKey ? previous : ({
+        ...previous,
+        rows: {
+          ...previous.rows,
+          [planId]: { ...previous.rows[planId], saveState: error?.code === "revision_conflict" ? "conflict" : "error", saveError: activityQuantityErrorMessage(error) },
+        },
+      }));
+      return false;
+    }
+  };
+
+  const saveAllActivityQuantities = async () => {
+    const rows = Object.values(activityQuantityRows).filter((row) => row.dirty && row.draft !== "" && row.saveState !== "saving");
+    if (!rows.length) return;
+    let saved = 0;
+    for (const row of rows) {
+      if (await saveActivityQuantity(row.activityPlanId, { silent: true })) saved += 1;
+    }
+    if (saved === rows.length) showToast(`已儲存全部 ${saved} 筆活動銷售組數`, "success");
+    else showToast(`${saved}/${rows.length} 筆活動銷售組數已儲存；其餘請依提示處理。`, "error");
+  };
+
   const handleReset = () => {
     if (confirm("確定要重置嗎？")) {
+      reportFormRevisionRef.current += 1;
       setFormData(defaultFormData);
       const brandKey = typeof currentBrand === 'string' ? currentBrand : currentBrand?.id || 'unknown';
       localStorage.removeItem(`input_draft_${brandKey}`);
@@ -258,8 +413,9 @@ const StoreInputView = () => {
     }
   };
 
-  const handlePreSubmit = (e) => {
+  const handlePreSubmit = async (e) => {
     e.preventDefault();
+    if (isSubmitting || reportLookupBusyRef.current) return;
     if (!isOnline) return showToast("目前處於離線狀態，無法送出日報", "error");
     if (!selectedStore) return showToast("請選擇店家", "error");
     if (typeof canEditStoreReport === "function" && !canEditStoreReport(selectedStore, "editReports")) {
@@ -271,21 +427,33 @@ const StoreInputView = () => {
       return;
     }
 
-    const formattedInputDate = toStandardDateFormat(inputDate).replace(/\//g, "-");
-    const targetCoreStore = getCoreStoreName(selectedStore);
-
-    const existingReport = rawData.find((d) => {
-        const isSameDate = toStandardDateFormat(d.date).replace(/\//g, "-") === formattedInputDate;
-        const isSameStore = getCoreStoreName(d.storeName) === targetCoreStore;
-        return isSameDate && isSameStore;
-    });
-
-    setExistingReportId(existingReport ? existingReport.id : null);
-
-    if (safetyDecision.status === "BACKFILL") {
-      setShowDateWarningModal(true);
-    } else {
-      setShowConfirmModal(true);
+    const scopeKey = reportScopeKey;
+    const safeDate = toStandardDateFormat(inputDate).replace(/\//g, "-");
+    reportLookupBusyRef.current = true;
+    setIsResolvingReport(true);
+    setReportPreflight(null);
+    setExistingReportId(null);
+    try {
+      const response = await manageStoreDailyReportAction({
+        action: "prepare", storeId: selectedStore, storeName: selectedStore,
+        operationalDate: safeDate,
+      });
+      const resolved = parseStoreDailyReportPreflight(response);
+      if (reportScopeRef.current !== scopeKey) return;
+      setReportPreflight({ ...resolved, scopeKey });
+      setExistingReportId(resolved.exists ? resolved.reportId : null);
+      if (safetyDecision.status === "BACKFILL") setShowDateWarningModal(true);
+      else setShowConfirmModal(true);
+    } catch (error) {
+      console.error("確認日報覆蓋目標失敗:", error);
+      if (reportScopeRef.current === scopeKey) {
+        showToast(error?.code === "duplicate_report_detected"
+          ? "同一店家與日期已有多筆舊日報，已停止提交，請先由管理者查核。"
+          : "無法由後端確認日報寫入權限或舊資料，尚未提交。", "error");
+      }
+    } finally {
+      reportLookupBusyRef.current = false;
+      setIsResolvingReport(false);
     }
   };
 
@@ -295,75 +463,94 @@ const StoreInputView = () => {
   };
 
   const handleFinalSubmit = async () => {
-    if (isSubmitting || !isOnline) return;
+    if (isSubmitting || !isOnline || !reportPreflight || reportPreflight.scopeKey !== reportScopeKey) return;
     const safetyDecision = classifyDailyReportDate(inputDate);
     if (!safetyDecision.allowed) {
       setShowConfirmModal(false);
       setDateSafetyBlock(buildDateSafetyBlock(safetyDecision));
       return;
     }
-    setIsSubmitting(true);
-
+    if (typeof canEditStoreReport === "function" && !canEditStoreReport(selectedStore, "editReports")) {
+      showToast("這間店的日報填寫權限已變更，請重新確認。", "error");
+      return;
+    }
+    const submittingScopeKey = reportScopeKey;
+    const submittingFormRevision = reportFormRevisionRef.current;
+    const safeDate = toStandardDateFormat(inputDate).replace(/\//g, "-");
+    const brandId = reportBrandId;
+    let prepared;
     try {
-      const normalizedDate = toStandardDateFormat(inputDate);
-      const safeDate = normalizedDate.replace(/\//g, "-");
-      const brandId = typeof currentBrand === 'string' ? currentBrand : currentBrand?.id || 'unknown';
-      
-      const officialManagerMap = officialManagers || managers || {};
-      const storeCore = getCoreStoreName(selectedStore);
-      const officialManager = Object.entries(officialManagerMap).find(([, stores]) =>
-        (stores || []).some((store) => getCoreStoreName(store) === storeCore)
-      )?.[0] || selectedManager || "未分區";
-      const isDelegatedOperation = (delegatedStores || []).map(getCoreStoreName).includes(storeCore);
-      const activeDelegation = isDelegatedOperation && typeof getActiveDelegationForStore === "function"
-        ? getActiveDelegationForStore(selectedStore, null, "editReports")
-        : null;
-
-      const payload = {
-        date: safeDate, 
-        storeName: selectedStore,
-        brandId: brandId, 
-        ...Object.keys(formData).reduce((acc, key) => ({ ...acc, [key]: parseNumber(formData[key]) }), {}),
-        timestamp: serverTimestamp(),
-        submittedBy: currentUser?.name || "unknown",
-        operatedBy: currentUser?.name || "unknown",
-        officialManager,
-        actingManager: activeDelegation?.delegateName || "",
-        delegationId: activeDelegation?.id || "",
-        managementMode: activeDelegation ? "delegated" : "official",
-      };
-
-      let targetDocId = existingReportId;
-      if (!targetDocId) {
-         targetDocId = `${safeDate}_${selectedStore}`; 
+      prepared = buildStoreDailyReportSubmit({
+        preflight: reportPreflight, brandId, storeName: selectedStore,
+        operationalDate: safeDate, formData, parseNumber,
+        pending: reportPendingRequestRef.current,
+      });
+    } catch (error) {
+      showToast("日報欄位無效或權責加總不一致，尚未送出。", "error");
+      return;
+    }
+    reportPendingRequestRef.current = { signature: prepared.signature, requestId: prepared.requestId };
+    setIsSubmitting(true);
+    let serverCommitted = false;
+    try {
+      const response = await manageStoreDailyReportAction(prepared.request);
+      if (response?.ok !== true || response.reportId !== reportPreflight.reportId ||
+          !Number.isInteger(response.revision) || response.revision < reportPreflight.expectedRevision) {
+        throw new Error("report_submit_response_invalid");
       }
-
-      const docRef = doc(getCollectionPath("daily_reports"), targetDocId);
-      await setDoc(docRef, payload);
-
-      // ★ 絕對關鍵：強制向伺服器要資料，確保沒有被防火牆阻擋
-      const verifySnap = await getDocFromServer(docRef);
-      if (verifySnap.exists()) {
-        if (existingReportId) {
-          logActivity(userRole, currentUser?.name, "更新日報(覆蓋)", `${selectedStore} ${safeDate}`);
-        } else {
-          logActivity(userRole, currentUser?.name, "提交日報", `${selectedStore} ${safeDate}`);
-        }
-
-        // Summary dirty 與重算 Queue 由後端 onWrite 依歷史月份統一處理。
-
-        setFormData(defaultFormData);
-        localStorage.removeItem(`input_draft_${brandId}`);
+      serverCommitted = true;
+      // This readback is an independent observation; a successful Backend
+      // transaction ACK already means the write committed. Never label a
+      // committed report as "not written" if this subsequent read fails.
+      let verifiedMatch = false;
+      try {
+        const docRef = doc(getCollectionPath("daily_reports"), response.reportId);
+        const verifySnap = await getDocFromServer(docRef);
+        const verified = verifySnap.exists() ? verifySnap.data() : null;
+        verifiedMatch = validateStoreDailyReportReadback({
+          result: { ...response, reportRequestId: prepared.requestId }, verified,
+          expectedFields: prepared.fields, brandId, storeName: selectedStore,
+          operationalDate: safeDate, normalizeStore: normalizeStoreLifecycleCore,
+        });
+      } catch (readbackError) {
+        console.warn("日報後端已提交，但後續讀回失敗:", readbackError);
+      }
+      setShowConfirmModal(false);
+      setShowDateWarningModal(false);
+      setReportPreflight(null);
+      setExistingReportId(null);
+      if (!verifiedMatch) {
+        showToast("後端已確認提交，但最新日報讀回尚未核對；請先查詢業績修正紀錄，勿立即重新申報。", "error");
+        return;
+      }
+      reportPendingRequestRef.current = null;
+      if (reportScopeRef.current !== submittingScopeKey || reportFormRevisionRef.current !== submittingFormRevision) {
+        showToast("先前選定的日報已提交；目前畫面的新草稿已保留。", "success");
+        return;
+      }
+      logActivity(userRole, currentUser?.name, reportPreflight.exists ? "更新日報(覆蓋)" : "提交日報", `${selectedStore} ${safeDate}`);
+      setFormData(defaultFormData);
+      localStorage.removeItem(`input_draft_${brandId}`);
+      showToast("店務日報已由後端提交並核對；活動組數仍需獨立確認。", "success");
+    } catch (error) {
+      console.error("提交店務日報失敗:", error);
+      if (reportScopeRef.current !== submittingScopeKey) {
+        showToast("原品牌／日期的寫入回應未確認，請先核對紀錄，勿立即重新申報。", "error");
+      } else if (error?.code === "revision_conflict" || error?.status === 409) {
         setShowConfirmModal(false);
+        setShowDateWarningModal(false);
+        setReportPreflight(null);
         setExistingReportId(null);
-        showToast("提交成功", "success");
+        reportPendingRequestRef.current = null;
+        showToast("日報已由其他管理者修改，後端拒絕覆蓋；請重新確認最新資料。", "error");
+      } else if (serverCommitted) {
+        setShowConfirmModal(false);
+        showToast("後端已確認提交，後續畫面確認異常；請先核對紀錄，勿重複申報。", "error");
       } else {
-        throw new Error("寫入失敗，雲端查無資料。");
+        // A lost network ACK may occur after commit. Keep the SAME requestId
+        // and preflight for a safe manual retry, never mint a fresh write ID.
+        showToast("無法確認本次是否已提交；如需重試，請保留此視窗並使用相同申報重試。", "error");
       }
-    } catch (err) {
-      console.error(err);
-      // 如果權限不足，這裡就會明確顯示出來
-      showToast("提交失敗: 資料庫權限阻擋或網路異常", "error");
     } finally {
       setIsSubmitting(false);
     }
@@ -480,20 +667,64 @@ const StoreInputView = () => {
           </div>
         </div>
 
+        <section className="border-t border-sky-100 pt-6 space-y-4">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <h4 className="text-sm font-black text-sky-800 flex items-center gap-2"><Calculator size={16}/> 活動銷售回報</h4>
+              <p className="text-xs text-stone-500 mt-1">依目前品牌、店家與回報日期讀取；活動銷售組數會獨立保存，不影響本張日報的財務業績。</p>
+            </div>
+            {selectedStore && <div className="flex shrink-0 gap-2"><button type="button" onClick={() => { if (Object.values(activityQuantityRows).some((row) => row.dirty) && !window.confirm("重新讀取會清除尚未儲存的活動組數，確定繼續嗎？")) return; loadActivityQuantityContext({ replaceDrafts: true }); }} disabled={activityQuantityLoadState === "loading" || !isOnline || Object.values(activityQuantityRows).some((row) => row.saveState === "saving")} className="text-xs font-bold px-3 py-2 rounded-lg border border-sky-200 text-sky-700 hover:bg-sky-50 disabled:opacity-50">重新讀取</button><button type="button" onClick={saveAllActivityQuantities} disabled={!isOnline || Object.values(activityQuantityRows).some((row) => row.saveState === "saving") || !Object.values(activityQuantityRows).some((row) => row.dirty && row.draft !== "")} className="text-xs font-bold px-3 py-2 rounded-lg bg-sky-700 text-white hover:bg-sky-800 disabled:opacity-50">儲存全部活動銷售</button></div>}
+          </div>
+
+          {!selectedStore ? (
+            <p className="text-sm text-stone-400 bg-stone-50 rounded-xl p-3">請先選擇店家，再讀取該營運日期適用的已發佈活動。</p>
+          ) : activityQuantityLoadState === "loading" ? (
+            <p className="text-sm text-sky-700 bg-sky-50 rounded-xl p-3 flex items-center gap-2"><Activity size={16} className="animate-spin"/> 正在讀取活動銷售回報…</p>
+          ) : activityQuantityLoadState === "error" ? (
+            <div className="text-sm text-rose-700 bg-rose-50 border border-rose-100 rounded-xl p-3 flex items-center justify-between gap-3"><span>{activityQuantityError} 活動回報錯誤不會單獨阻擋日報；日報仍需網路與原有權限正常，活動組數須另行儲存。</span><button type="button" onClick={() => loadActivityQuantityContext()} className="font-bold underline">重試</button></div>
+          ) : activityQuantityLoadState === "ready" && Object.keys(activityQuantityRows).length === 0 ? (
+            <p className="text-sm text-stone-400 bg-stone-50 rounded-xl p-3">此店家在所選日期沒有可回報的已發佈活動。</p>
+          ) : (
+            <div className="space-y-3">
+              {Object.values(activityQuantityRows).map((row) => {
+                const amount = activityQuantityAmount(row.draft, row.fixedPrice);
+                return (
+                  <div key={row.activityPlanId} className="rounded-xl border border-sky-100 bg-sky-50/40 p-4 space-y-3">
+                    <div className="flex flex-wrap items-baseline justify-between gap-2"><span className="font-black text-stone-700">{row.activityName}</span><span className="text-xs font-bold text-sky-700">每組固定價格 ${formatNumber(Number(row.fixedPrice) || 0)}</span></div>
+                    <div className="rounded-lg bg-white p-3 text-xs text-stone-600">
+                      <p className="font-bold">管理師回報合計：{row.personalDetails?.length ? `${row.personalTotal} 組` : "尚無個人回報"}</p>
+                      {row.personalDetails?.map((item) => <p key={item.accountId}>{item.name}：{item.quantity} 組</p>)}
+                      <p className="mt-1">以上為參考；門市戰績以主管儲存的總組數為準。</p>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+                      <label className="text-xs font-bold text-stone-500">當日銷售組數<input value={row.draft} disabled={row.saveState === "saving"} onChange={(event) => updateActivityQuantityDraft(row.activityPlanId, event.target.value)} inputMode="numeric" pattern="[0-9]*" placeholder="留白＝未申報；0＝有效申報" className="mt-1 w-full border-2 border-sky-100 bg-white p-2.5 rounded-lg outline-none focus:border-sky-400" /></label>
+                      <div className="text-xs font-bold text-stone-500">活動換算金額<div className="mt-1 min-h-11 bg-white rounded-lg border border-sky-100 p-2.5 text-sm text-sky-800">{amount === null ? "未申報" : `$${formatNumber(amount)}`}</div></div>
+                    </div>
+                    {row.saveState === "saved" && <p className="text-xs font-bold text-emerald-700">已獨立保存；日報財務資料尚未提交。</p>}
+                    {row.saveState === "conflict" && <p className="text-xs font-bold text-rose-700">{row.saveError} 請按「重新讀取」取得目前版本；未儲存輸入不會自動覆蓋。</p>}
+                    {row.saveState === "error" && <p className="text-xs font-bold text-rose-700">{row.saveError} 可修正後以相同安全重試識別重新保存。</p>}
+                    {row.draft === "" && <p className="text-xs text-stone-400">留白不會送出任何活動申報。</p>}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+
         <div className="flex gap-4 pt-4 border-t border-stone-100">
           <button onClick={handleReset} className="px-6 py-4 bg-stone-100 text-stone-500 rounded-xl hover:bg-stone-200 transition-colors"><RotateCcw size={20} /></button>
           
           <button 
             onClick={handlePreSubmit} 
-            disabled={isSubmitting || !isOnline} 
+            disabled={isSubmitting || isResolvingReport || !isOnline}
             className={`flex-1 py-4 rounded-xl font-bold shadow-xl transition-all active:scale-95 disabled:opacity-70 flex justify-center items-center gap-2
               ${!isOnline ? 'bg-stone-300 text-stone-500 cursor-not-allowed shadow-none' : 'bg-stone-800 text-white hover:bg-stone-900'}
             `}
           >
             {!isOnline ? (
               <><WifiOff className="animate-pulse" size={20}/> 離線鎖定中</>
-            ) : isSubmitting ? (
-              <><Activity className="animate-spin" size={20}/> 強制驗證與提交中...</>
+            ) : isSubmitting || isResolvingReport ? (
+              <><Activity className="animate-spin" size={20}/>{isResolvingReport ? "確認舊日報中..." : "強制驗證與提交中..."}</>
             ) : (
               "提交日報"
             )}
@@ -848,6 +1079,8 @@ const TherapistInputView = () => {
              <label className="text-xs font-bold text-rose-500 mb-1 block flex items-center gap-1"><TrendingDown size={12}/> {LABELS.returnRevenue}</label>
              <input type="text" value={formData.returnRevenue} onChange={(e) => handleNumberChange("returnRevenue", e.target.value)} placeholder="0" className="w-full border-2 p-3 rounded-xl font-bold text-rose-600 border-rose-100 focus:border-rose-400 outline-none mb-4" inputMode="numeric" pattern="[0-9]*"/>
           </div>
+
+          <PersonalActivityReport storeId={resolvedTherapistStoreName} operationalDate={toStandardDateFormat(inputDate).replace(/\//g, "-")} />
 
           <button 
             onClick={handlePreSubmit} 

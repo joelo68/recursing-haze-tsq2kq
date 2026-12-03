@@ -5,7 +5,7 @@ import { Calendar as CalendarIcon, X } from "lucide-react";
 import SmartCalendar from "./SmartCalendar";
 
 // ★ 新增 minDate 參數
-const SmartDatePicker = ({ selectedDate, onDateSelect, stores, salesData, maxDate, minDate, align = "left", statusHiddenDates = [], disabled = false, allowClear = false, placeholder = "選擇日期" }) => {
+const SmartDatePicker = ({ selectedDate, onDateSelect, stores, salesData, maxDate, minDate, align = "left", statusHiddenDates = [], disabled = false, allowClear = false, placeholder = "選擇日期", ariaLabel }) => {
   const [isOpen, setIsOpen] = useState(false);
   const containerRef = useRef(null);
   const calendarRef = useRef(null);
@@ -94,6 +94,7 @@ const SmartDatePicker = ({ selectedDate, onDateSelect, stores, salesData, maxDat
       <div className="flex items-center gap-2">
         <button
           type="button"
+          aria-label={ariaLabel}
           onClick={toggleCalendar}
           disabled={disabled}
           className="flex min-w-0 flex-1 items-center justify-between gap-3 rounded-lg border border-stone-200 bg-white px-3 py-2 text-stone-700 font-bold shadow-sm transition-colors hover:bg-stone-50 disabled:cursor-not-allowed disabled:bg-stone-50 disabled:text-stone-300 disabled:shadow-none"

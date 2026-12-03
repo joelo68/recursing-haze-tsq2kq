@@ -1066,6 +1066,36 @@ async function verifyTrustedApplicationActor({ db, brandId, actor, allowedRoles 
   };
 }
 
+// Personal daily activity reports follow the role-specific login policy. This
+// exception is deliberately limited to legacy, unreviewed new devices for
+// therapists excluded from device approval; explicit risk states never qualify.
+async function verifyPersonalActivityActor({ db, brandId, actor, allowedRoles = [] }) {
+  const trusted = await verifyTrustedApplicationActor({ db, brandId, actor, allowedRoles });
+  if (trusted.ok) return trusted;
+  const roleId = String(actor?.roleId || '').trim();
+  const accountId = String(actor?.accountId || '').trim();
+  const deviceId = String(actor?.deviceId || '').trim();
+  const password = String(actor?.credentialPassword || '');
+  if (roleId !== 'therapist' || !allowedRoles.includes(roleId) || !accountId || !deviceId || !password) return { ok: false };
+  const [configSnap, profileSnap, blockSnap] = await Promise.all([
+    getBrandSettingDoc(db, brandId, 'security_config').get(),
+    getBrandCollection(db, brandId, 'account_devices').doc(sanitizeSecurityKey(`${normalizeBrandId(brandId)}_${roleId}_${sanitizeSecurityKey(accountId)}`)).get(),
+    getGlobalBlockedRef(db, roleId, sanitizeSecurityKey(accountId), deviceId).get(),
+  ]);
+  if (!configSnap.exists || !profileSnap.exists) return { ok: false };
+  const raw = configSnap.data() || {};
+  if (!['off', 'monitor', 'enforce'].includes(raw.deviceApprovalMode) || !Array.isArray(raw.deviceApprovalRoles)) return { ok: false };
+  const config = normalizeSecurityConfig(raw);
+  if (config.deviceApprovalMode !== 'off' && config.deviceApprovalRoles.includes(roleId)) return { ok: false };
+  const device = profileSnap.data()?.devices?.[deviceId];
+  if (!device || device.trusted !== false || device.status !== 'new' || device.source !== 'new_device_detected') return { ok: false };
+  const block = blockSnap.exists ? (blockSnap.data() || {}) : null;
+  if (block && block.active !== false && ACTIVE_BLOCK_STATUSES.has(String(block.status || block.source || ''))) return { ok: false };
+  const credential = await verifyApplicationCredential({ db, brandId, roleId, accountId, password });
+  if (!credential.ok || String(credential.accountId || '') !== accountId) return { ok: false };
+  return { ok: true, actorName: String(credential.userName || accountId), actorRole: roleId, actorAccountId: accountId, credential };
+}
+
 async function verifyMasterPassword({ db, brandId, password }) {
   const snap = await getBrandSettingDoc(db, brandId, 'master_auth').get();
   const expected = snap.exists ? String(snap.data()?.password || '') : '';
@@ -2221,4 +2251,5 @@ module.exports = {
   verifyApplicationCredential,
   verifySuperAdminActor,
   verifyTrustedApplicationActor,
+  verifyPersonalActivityActor,
 };

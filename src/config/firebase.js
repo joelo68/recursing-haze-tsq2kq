@@ -1,7 +1,7 @@
 // src/config/firebase.js
 import { initializeApp } from "firebase/app";
-import { getAuth } from "firebase/auth";
-import { getFirestore, initializeFirestore } from "firebase/firestore";
+import { connectAuthEmulator, getAuth } from "firebase/auth";
+import { connectFirestoreEmulator, getFirestore, initializeFirestore } from "firebase/firestore";
 import { shouldForceFirestoreLongPollingForCurrentBrowser } from "../utils/firestoreTransport";
 
 // --- Firebase Config ---
@@ -15,9 +15,27 @@ const originalConfig = {
   measurementId: "G-L9DVME64VK",
 };
 
+const LOCAL_EMULATOR_PROJECT_ID = "demo-drcyj-activity-sales";
+const localEmulatorRequested = import.meta.env.VITE_DRCYJ_LOCAL_EMULATOR === "1";
+const browserHostname = typeof window === "undefined" ? "" : window.location.hostname;
+const browserIsLoopback = browserHostname === "localhost" || browserHostname === "127.0.0.1";
+const isLocalEmulatorMode = localEmulatorRequested;
+
+if (localEmulatorRequested && (!import.meta.env.DEV || !browserIsLoopback)) {
+  throw new Error("DRCYJ local emulator mode requires a Vite dev loopback origin");
+}
+
+const localEmulatorConfig = {
+  apiKey: "demo-local-emulator-key",
+  authDomain: `${LOCAL_EMULATOR_PROJECT_ID}.local`,
+  projectId: LOCAL_EMULATOR_PROJECT_ID,
+  appId: "drcyj-local-emulator",
+};
+
 // 處理全域變數注入的情況
-const firebaseConfig =
-  typeof window !== "undefined" && window.__firebase_config
+const firebaseConfig = isLocalEmulatorMode
+  ? localEmulatorConfig
+  : typeof window !== "undefined" && window.__firebase_config
     ? JSON.parse(window.__firebase_config)
     : typeof __firebase_config !== "undefined"
     ? JSON.parse(__firebase_config)
@@ -34,6 +52,11 @@ const db = forceLongPolling
     })
   : getFirestore(app);
 
+if (isLocalEmulatorMode) {
+  connectAuthEmulator(auth, "http://127.0.0.1:9099", { disableWarnings: true });
+  connectFirestoreEmulator(db, "127.0.0.1", 8080);
+}
+
 // 處理 appId 邏輯
 const rawAppId =
   typeof window !== "undefined" && window.__app_id
@@ -44,4 +67,4 @@ const rawAppId =
     
 const appId = rawAppId.replace(/\//g, "_");
 
-export { app, auth, db, appId };
+export { app, auth, db, appId, isLocalEmulatorMode };
