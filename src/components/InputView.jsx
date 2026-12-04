@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useContext, useMemo, useCallback, useRef } from "react";
 import { 
   FileText, Upload, DollarSign,
-  RotateCcw, Activity, AlertCircle, X, CheckCircle, User, Star, Bug,
+  RotateCcw, Activity, AlertCircle, X, CheckCircle, User, Star, Bug, Sparkles,
   Layers, Users, TrendingDown, Calendar, AlertTriangle, Calculator,
   WifiOff 
 } from "lucide-react";
@@ -668,7 +668,7 @@ const StoreInputView = () => {
         </div>
 
         <section className="border-t border-sky-100 pt-6 space-y-4">
-          <div className="flex items-start justify-between gap-3">
+          <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <h4 className="text-sm font-black text-sky-800 flex items-center gap-2"><Calculator size={16}/> 活動銷售回報</h4>
               <p className="text-xs text-stone-500 mt-1">依目前品牌、店家與回報日期讀取；活動銷售組數會獨立保存，不影響本張日報的財務業績。</p>
@@ -679,9 +679,12 @@ const StoreInputView = () => {
           {!selectedStore ? (
             <p className="text-sm text-stone-400 bg-stone-50 rounded-xl p-3">請先選擇店家，再讀取該營運日期適用的已發佈活動。</p>
           ) : activityQuantityLoadState === "loading" ? (
-            <p className="text-sm text-sky-700 bg-sky-50 rounded-xl p-3 flex items-center gap-2"><Activity size={16} className="animate-spin"/> 正在讀取活動銷售回報…</p>
+            <div role="status" aria-live="polite" className="flex min-h-[88px] items-center gap-4 rounded-2xl border border-[#F0E2CB] bg-[#FFFCF7] px-4 py-4 sm:px-5">
+              <span aria-hidden="true" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#F9EBD2] text-[#B78138] motion-safe:animate-pulse"><Sparkles size={20}/></span>
+              <div className="min-w-0"><p className="text-sm font-bold text-[#66523C]">正在準備活動資料</p><p className="mt-1 flex items-center gap-2 text-xs text-[#9B8B78]">請稍候片刻 <span aria-hidden="true" className="inline-flex items-center gap-1">{[0, 250, 500].map(delay => <span key={delay} className="h-1 w-1 rounded-full bg-[#C39A64] motion-safe:animate-pulse" style={{ animationDelay: `${delay}ms` }}/>)}</span></p></div>
+            </div>
           ) : activityQuantityLoadState === "error" ? (
-            <div className="text-sm text-rose-700 bg-rose-50 border border-rose-100 rounded-xl p-3 flex items-center justify-between gap-3"><span>{activityQuantityError} 活動回報錯誤不會單獨阻擋日報；日報仍需網路與原有權限正常，活動組數須另行儲存。</span><button type="button" onClick={() => loadActivityQuantityContext()} className="font-bold underline">重試</button></div>
+            <div role="alert" className="text-sm text-rose-700 bg-rose-50 border border-rose-100 rounded-xl p-3 flex flex-wrap items-center justify-between gap-3"><span>{activityQuantityError} 活動回報錯誤不會單獨阻擋日報；日報仍需網路與原有權限正常，活動組數須另行儲存。</span><button type="button" onClick={() => loadActivityQuantityContext()} className="font-bold underline">重試</button></div>
           ) : activityQuantityLoadState === "ready" && Object.keys(activityQuantityRows).length === 0 ? (
             <p className="text-sm text-stone-400 bg-stone-50 rounded-xl p-3">此店家在所選日期沒有可回報的已發佈活動。</p>
           ) : (
