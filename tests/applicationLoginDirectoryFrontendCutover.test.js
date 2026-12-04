@@ -23,7 +23,8 @@ const sliceBetween = (source, startText, endText) => {
 };
 
 test("B1C2C1 normal bootstrap uses sanitized directory instead of raw credential documents", () => {
-  assert.match(app, /LOGIN_DIRECTORY_ENDPOINT\s*=\s*"https:\/\/us-central1-cyjsituation-analysis\.cloudfunctions\.net\/getApplicationLoginDirectory"/);
+  assert.match(app, /LOGIN_DIRECTORY_ENDPOINT\s*=\s*resolveFunctionsEndpoint\("getApplicationLoginDirectory"\)/);
+  assert.ok(app.includes("https://us-central1-cyjsituation-analysis.cloudfunctions.net/${functionName}"));
   assert.match(app, /callDeviceSecurityEndpoint\(LOGIN_DIRECTORY_ENDPOINT, \{ brandId: brandIdAtStart \}\)/);
   assert.match(app, /assertSanitizedLoginDirectory\(directoryResult\.directory, brandIdAtStart\)/);
   assert.match(app, /assertSanitizedLoginOrganization\(directoryResult\.organization, brandIdAtStart\)/);

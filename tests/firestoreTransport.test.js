@@ -75,5 +75,5 @@ test("Firebase initialization scopes forced long-polling and keeps the default p
 test("production transport patch does not alter Firebase project identity or Auth initialization", () => {
   assert.match(firebaseSource, /projectId:\s*"cyjsituation-analysis"/);
   assert.match(firebaseSource, /const auth = getAuth\(app\)/);
-  assert.match(firebaseSource, /export \{ app, auth, db, appId \}/);
+  assert.match(firebaseSource, /export \{ app, auth, db, appId, isLocalEmulatorMode \}/);
 });

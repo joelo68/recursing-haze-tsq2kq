@@ -1,4 +1,4 @@
-export const EXPECTED_APP_VERSION = "3.6.2";
+export const EXPECTED_APP_VERSION = "3.7.0";
 
 const escapedVersion = EXPECTED_APP_VERSION.replaceAll(".", "\\.");
 

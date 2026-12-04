@@ -34,7 +34,8 @@ test("Settings no longer triggers a fetchGlobalData loop on mount", () => {
 test("director account management lives in Settings and uses backend authority instead of raw director_auth", () => {
   assert.match(settings, /id:\s*"director-account",\s*label:\s*"高階主管帳號"/);
   assert.match(settings, /manageApplicationAccountAction/);
-  assert.match(app, /const MANAGE_APPLICATION_ACCOUNT_ENDPOINT\s*=\s*"https:\/\/us-central1-cyjsituation-analysis\.cloudfunctions\.net\/manageApplicationAccount"/);
+  assert.match(app, /MANAGE_APPLICATION_ACCOUNT_ENDPOINT\s*=\s*resolveFunctionsEndpoint\("manageApplicationAccount"\)/);
+  assert.ok(app.includes("https://us-central1-cyjsituation-analysis.cloudfunctions.net/${functionName}"));
   assert.match(app, /const manageApplicationAccountAction = useCallback/);
   assert.match(app, /actor:\s*\{\s*\.\.\.buildDeviceSecurityActor\(\),\s*roleId:\s*"director"\s*\}/);
   assert.doesNotMatch(settings, /getDocPath\("director_auth"\)|setDoc\(getDocPath\("director_auth"\)/);

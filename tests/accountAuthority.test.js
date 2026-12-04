@@ -93,7 +93,8 @@ test("B1C1A keeps a separate runtime authority while B1C2C1 password cutover rem
   assert.doesNotMatch(backend, /artifacts\/default-app-id\/public\/data|collection\('brands'\)/);
   assert.match(deviceApproval, /verifyApplicationCredential,/);
   assert.match(functionsIndex, /exports\.changeApplicationPassword\s*=\s*accountAuthorityFunctions\.changeApplicationPassword/);
-  assert.match(app, /const CHANGE_APPLICATION_PASSWORD_ENDPOINT\s*=\s*"https:\/\/us-central1-cyjsituation-analysis\.cloudfunctions\.net\/changeApplicationPassword"/);
+  assert.match(app, /CHANGE_APPLICATION_PASSWORD_ENDPOINT\s*=\s*resolveFunctionsEndpoint\("changeApplicationPassword"\)/);
+  assert.ok(app.includes("https://us-central1-cyjsituation-analysis.cloudfunctions.net/${functionName}"));
   assert.match(app, /const changeApplicationPassword = useCallback/);
   assert.match(app, /onChangeApplicationPassword=\{changeApplicationPassword\}/);
   assert.match(app, CURRENT_APP_VERSION_SOURCE_PATTERN);

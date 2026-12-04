@@ -58,8 +58,8 @@ test("frontend verifies brand role account uid and identity version before publi
 });
 
 test("Firebase auth principal replacement does not rebuild every React user-gated listener", () => {
-  assert.match(app, /setUser\(\(previous\) => \{[\s\S]{0,140}if \(!u\) return null;[\s\S]{0,100}return previous \|\| u;/);
-  assert.match(app, /避免所有 \[user, \.\.\.\] listener/);
+  assert.match(app, /if \(!firebaseUser\) \{[\s\S]{0,80}setUser\(null\)/);
+  assert.match(app, /if \(firebaseUser\.isAnonymous\) \{[\s\S]{0,100}setUser\(\(previous\) => previous \|\| firebaseUser\)/);
 });
 
 test("logout removes application claims by returning to anonymous bootstrap and has a signOut fallback", () => {

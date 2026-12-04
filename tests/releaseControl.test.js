@@ -1,4 +1,5 @@
 import test from "node:test";
+import { CURRENT_APP_VERSION_SOURCE_PATTERN } from "./helpers/appVersionContract.js";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 
@@ -66,8 +67,8 @@ test("Release Control adds no new Firestore listener, query or polling", () => {
   assert.equal(appVersionListenerCount, 1);
 });
 
-test("Release Control first production rollout uses explicitly approved v3.6.2 cutover", () => {
-  assert.match(app, /const CURRENT_APP_VERSION = "3\.6\.2";/);
+test("Release Control uses the current approved version without automatic publishing", () => {
+  assert.match(app, CURRENT_APP_VERSION_SOURCE_PATTERN);
   assert.doesNotMatch(
     app,
     /manageAdministrativeSettingAction\(\{[\s\S]{0,180}action:\s*"publish_system_version"[\s\S]{0,180}CURRENT_APP_VERSION/

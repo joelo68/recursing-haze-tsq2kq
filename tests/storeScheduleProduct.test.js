@@ -38,7 +38,7 @@ test("module permission writes move behind a highest-admin backend authority", (
   assert.doesNotMatch(settings, /setDoc\(getDocPath\("permissions"\),\s*localPermissions\)/);
   assert.match(settings, /updateModulePermissions\(localPermissions\)/);
   assert.match(app, /MODULE_PERMISSIONS_ENDPOINT/);
-  assert.match(app, /expectedRevision:\s*Math\.max\(0,\s*Number\(permissions\?\.revision/);
+  assert.match(app, /const expectedRevision = Math\.max\(0,\s*Number\(permissions\?\.revision[\s\S]{0,600}expectedRevision,/);
 
   assert.match(modulePermissions, /verifySuperAdminActor/);
   assert.match(modulePermissions, /db\.runTransaction/);

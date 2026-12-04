@@ -44,7 +44,8 @@ test("高階主管帳號頁先驗證既有最高管理金鑰，金鑰只留在�
 });
 
 test("Frontend 使用既有 manageApplicationAccount endpoint，不建立第二套 key endpoint 或額外 listener", () => {
-  assert.match(app, /const MANAGE_APPLICATION_ACCOUNT_ENDPOINT\s*=\s*"https:\/\/us-central1-cyjsituation-analysis\.cloudfunctions\.net\/manageApplicationAccount"/);
+  assert.match(app, /MANAGE_APPLICATION_ACCOUNT_ENDPOINT\s*=\s*resolveFunctionsEndpoint\("manageApplicationAccount"\)/);
+  assert.ok(app.includes("https://us-central1-cyjsituation-analysis.cloudfunctions.net/${functionName}"));
   const actionBlock = sliceBetween(app, "const manageApplicationAccountAction", "const updateModulePermissions");
   assert.match(actionBlock, /managementKey:\s*String\(managementKey \|\| ""\)/);
   assert.match(actionBlock, /\["verify_master_key", "change_master_key", "reveal_password"\]\.includes\(safeAction\)/);

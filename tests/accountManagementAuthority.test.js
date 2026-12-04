@@ -143,7 +143,8 @@ test("B1C1B1 account authority remains isolated while post-login management uses
   assert.match(backend, /const manageApplicationAccount = onRequest\(/);
   assert.match(backend, /verifySuperAdminActor\(\{ db, brandId, actor \}\)/);
   assert.match(functionsIndex, /exports\.manageApplicationAccount\s*=\s*accountAuthorityFunctions\.manageApplicationAccount/);
-  assert.match(app, /const MANAGE_APPLICATION_ACCOUNT_ENDPOINT\s*=\s*"https:\/\/us-central1-cyjsituation-analysis\.cloudfunctions\.net\/manageApplicationAccount"/);
+  assert.match(app, /MANAGE_APPLICATION_ACCOUNT_ENDPOINT\s*=\s*resolveFunctionsEndpoint\("manageApplicationAccount"\)/);
+  assert.ok(app.includes("https://us-central1-cyjsituation-analysis.cloudfunctions.net/${functionName}"));
   assert.match(app, /const manageApplicationAccountAction = useCallback/);
   assert.doesNotMatch(login, /manageApplicationAccount/);
   assert.match(settings, /manageApplicationAccountAction/);

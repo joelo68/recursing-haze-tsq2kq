@@ -26,7 +26,8 @@ const sliceBetween = (source, startText, endText) => {
 };
 
 test("B1C2C2 therapist manager uses backend authority for every master mutation", () => {
-  assert.match(app, /THERAPIST_MASTER_ENDPOINT\s*=\s*"https:\/\/us-central1-cyjsituation-analysis\.cloudfunctions\.net\/manageTherapistMaster"/);
+  assert.match(app, /THERAPIST_MASTER_ENDPOINT\s*=\s*resolveFunctionsEndpoint\("manageTherapistMaster"\)/);
+  assert.ok(app.includes("https://us-central1-cyjsituation-analysis.cloudfunctions.net/${functionName}"));
   assert.match(app, /const manageTherapistMasterAction = useCallback/);
   assert.match(managerView, /action:\s*"create"/);
   assert.match(managerView, /action:\s*"update"/);

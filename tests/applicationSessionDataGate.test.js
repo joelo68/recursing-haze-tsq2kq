@@ -83,7 +83,7 @@ test("session authority is loaded only after server-issued application identity"
     "const handleLogin = useCallback",
     "const resumePendingDeviceLogin"
   );
-  assert.match(login, /const activatedIdentity = await activateApplicationIdentitySession/);
+  assert.match(login, /activatedIdentity = await activateApplicationIdentitySession/);
   assert.match(login, /await fetchApplicationSessionAuthority\(activatedIdentity\)/);
 });
 
