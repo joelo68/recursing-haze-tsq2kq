@@ -82,7 +82,7 @@ test("date safety adds no Firestore primitive and preserves existing raw-path an
 });
 
 test("this batch promotes CURRENT_APP_VERSION through the shared version contract and documents the guardrail", () => {
-  assert.match(app, /const\s+CURRENT_APP_VERSION\s*=\s*"3\.7\.0";/);
+  assert.match(app, CURRENT_APP_VERSION_SOURCE_PATTERN);
   assert.match(guide, /# Daily Report Date Safety v1/);
   assert.match(guide, /same-day submit start\s*= 15:00/);
   assert.match(docsReadme, CURRENT_APP_VERSION_DOC_PATTERN);
