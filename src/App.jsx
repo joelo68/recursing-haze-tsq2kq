@@ -1,3 +1,4 @@
+import { resolveLoginDirectorySummaryStatus } from "./utils/loginOrganizationReadiness.js";
 import { listenToTargetSummary } from "./utils/targetSummaryListener.js";
 // src/App.jsx
 /* eslint-disable no-undef */
@@ -1693,6 +1694,7 @@ export default function App() {
   const accountDirectoryStateRef = useRef(accountDirectoryState);
   const accountDirectoryRequestRef = useRef(0);
   const accountDirectoryInFlightRef = useRef(false);
+  const organizationReadyBrandRef = useRef("");
   const accountDirectorySummaryRevisionRef = useRef({ brandId: "", revision: 0 });
 
   const updateAccountDirectoryState = useCallback((updater) => {
@@ -2923,6 +2925,7 @@ export default function App() {
 
           // 必要來源全部完成後才一次發布。若登入畫面的 summary listener 在本次
           // bootstrap 期間收到更高 revision，保留較新的跨裝置名單，避免慢到的舊 request 覆蓋。
+          organizationReadyBrandRef.current = brandIdAtStart;
           setManagers(nextManagers);
           setManagerOrder(nextManagerOrder);
           const liveSummaryRevision = accountDirectorySummaryRevisionRef.current;
@@ -3246,10 +3249,12 @@ export default function App() {
               ["loading", "refreshing"].includes(previous.status);
             return {
               ...previous,
-              status: bootstrapStillRunning ? previous.status : "ready",
+              // The login summary contains accounts, not organization data.
+              // Never treat it as a successful organization bootstrap.
+              status: resolveLoginDirectorySummaryStatus({ brandId, readyBrandId: organizationReadyBrandRef.current, previous, bootstrapStillRunning }),
               brandId,
               reason: "directory-summary-live",
-              error: "",
+              error: organizationReadyBrandRef.current === brandId || previous.brandId !== brandId ? "" : previous.error,
               updatedAtText: summary.updatedAtText || new Date().toISOString(),
             };
           });
@@ -3541,11 +3546,17 @@ export default function App() {
     // read is not a brand transition. The prior anonymous bootstrap already
     // loaded this brand's global data; resetting it here would retire the
     // just-completed Authority request and turn a valid login into stale.
-    if (userMatchesVerifiedApplicationIdentity) return;
+    if (userMatchesVerifiedApplicationIdentity) {
+      if (organizationReadyBrandRef.current !== currentBrandId && !accountDirectoryInFlightRef.current) {
+        fetchGlobalData({ reason: "verified-organization-recovery", preserveExisting: false, force: true });
+      }
+      return;
+    }
 
     // 切換品牌時取消上一品牌尚未完成的請求，避免舊資料晚到後覆蓋新品牌。
     accountDirectoryRequestRef.current += 1;
     accountDirectoryInFlightRef.current = false;
+    organizationReadyBrandRef.current = "";
     accountDirectorySummaryRevisionRef.current = { brandId: currentBrandId, revision: 0 };
     activityPermissionRequestRef.current += 1;
     permissionPublicationEpochRef.current += 1;
