@@ -1,3 +1,4 @@
+import { listenToTargetSummary } from "./utils/targetSummaryListener.js";
 // src/App.jsx
 /* eslint-disable no-undef */
 /* eslint-disable react-hooks/exhaustive-deps */
@@ -1317,6 +1318,9 @@ export default function App() {
 
   const [rawData, setRawData] = useState([]); 
   const [monthlyTargetSummary, setMonthlyTargetSummary] = useState(null); // ★ monthly_targets_summary/{yearMonth}：Dashboard 目標資料輕量即時來源
+  const [monthlyTargetReadState, setMonthlyTargetReadState] = useState({ brandId: "", yearMonth: "", status: "loading" });
+  const [monthlyTargetRetry, setMonthlyTargetRetry] = useState(0);
+  const retryMonthlyTargetSummary = useCallback(() => setMonthlyTargetRetry((value) => value + 1), []);
   const [currentLifecycleMasterState, setCurrentLifecycleMasterState] = useState({
     brandId: "",
     ready: false,
@@ -3375,38 +3379,27 @@ export default function App() {
   useEffect(() => {
     if (!hasVerifiedApplicationSession || !selectedYearMonth) {
       setMonthlyTargetSummary(null);
+      setMonthlyTargetReadState({ brandId: "", yearMonth: "", status: "loading" });
       return;
     }
 
-    const unsubMonthlyTargetSummary = onSnapshot(
-      doc(getCollectionPath("monthly_targets_summary"), selectedYearMonth),
-      (summarySnap) => {
-        trackReadSource(
-          "monthly_targets_summary_live",
-          summarySnap.exists() ? 1 : 0,
-          getStableReadMeta("monthly_targets_summary_live")
-        );
-
-        if (!summarySnap.exists()) {
-          setMonthlyTargetSummary(null);
-          return;
-        }
-
-        setMonthlyTargetSummary({
-          id: summarySnap.id,
-          ...summarySnap.data(),
-        });
+    const scope = { brandId: currentBrand?.id || "", yearMonth: selectedYearMonth };
+    setMonthlyTargetSummary(null);
+    setMonthlyTargetReadState({ ...scope, status: "loading" });
+    return listenToTargetSummary({
+      subscribe: (next, fail) => onSnapshot(doc(getCollectionPath("monthly_targets_summary"), selectedYearMonth), next, fail),
+      onSnapshot: (summarySnap) => {
+        trackReadSource("monthly_targets_summary_live", summarySnap.exists() ? 1 : 0, getStableReadMeta("monthly_targets_summary_live"));
+        setMonthlyTargetSummary(summarySnap.exists() ? { id: summarySnap.id, ...summarySnap.data() } : null);
+        setMonthlyTargetReadState({ ...scope, status: "ready" });
       },
-      (error) => {
+      onFailure: (error, retrying) => {
         console.error("monthly_targets_summary 即時監聽失敗:", error);
         setMonthlyTargetSummary(null);
-      }
-    );
-
-    return () => {
-      try { unsubMonthlyTargetSummary && unsubMonthlyTargetSummary(); } catch (error) { console.warn("monthly_targets_summary unsubscribe failed", error); }
-    };
-  }, [hasVerifiedApplicationSession, selectedYearMonth, currentBrand?.id, getCollectionPath, getStableReadMeta]);
+        setMonthlyTargetReadState({ ...scope, status: retrying ? "loading" : "error" });
+      },
+    });
+  }, [hasVerifiedApplicationSession, selectedYearMonth, currentBrand?.id, getCollectionPath, getStableReadMeta, monthlyTargetRetry]);
 
   // Batch 7：Current/detail + Annual Formal consumers 共用單一 Store Lifecycle Master listener。
   // 只在正式營運 consumer views 啟用；不建立 per-store listener、query 或 polling。
@@ -5734,7 +5727,7 @@ export default function App() {
   }, [userRole, currentUser, currentBrandId, currentBrand, activeView]);
 
   const contextValue = useMemo(() => ({
-    user, loading, managers: visibleManagers, managerOrder: visibleManagerOrder, monthlyTargetSummary, currentLifecycleMasterState, currentDashboardSummary, currentRankingsSummary, currentReportSummaryReady, currentReportSummaryReadyYearMonth, currentReportSummaryReadyBrandId, currentSummaryRecalcFlagState, historicalDetailRefreshState, targets, rawData: visibleRawData, allReports: rawData,
+    user, loading, managers: visibleManagers, managerOrder: visibleManagerOrder, monthlyTargetSummary, monthlyTargetReadState, retryMonthlyTargetSummary, currentLifecycleMasterState, currentDashboardSummary, currentRankingsSummary, currentReportSummaryReady, currentReportSummaryReadyYearMonth, currentReportSummaryReadyBrandId, currentSummaryRecalcFlagState, historicalDetailRefreshState, targets, rawData: visibleRawData, allReports: rawData,
     annualAggregatedData, annualDashboardSummaries, annualSummaryStatusMap, annualSummaryLoadState,
     annualMonthlyTargetSummaries, annualTargetSummaryLoadState, annualAggregateLoadState, therapistAnnualAggregatedData, // ★ 年度 trust / target / fallback readiness
     showToast, openConfirm, fmtMoney, fmtNum, inputDate, setInputDate, setTargets, selectedYear, selectedMonth, setSelectedYear, setSelectedMonth, permissions: activeView === "activity-plans" ? activityPageContextPermissions : permissions, permissionContext, activityPermissionDiagnostic, storeAccounts, managerAuth, currentUser, userRole, logActivity, manageTherapistMasterAction, navigateToStore, activeView, appId,
@@ -5750,7 +5743,7 @@ export default function App() {
     canDirectorAccessView,
     activityPlanActionGrants,
     isReadOnlyDirector: userRole === "director" && !canDirectorAccessView("history")
-  }), [user, loading, visibleManagers, visibleManagerOrder, monthlyTargetSummary, currentLifecycleMasterState, currentDashboardSummary, currentRankingsSummary, currentReportSummaryReady, currentReportSummaryReadyYearMonth, currentReportSummaryReadyBrandId, currentSummaryRecalcFlagState, historicalDetailRefreshState, targets, visibleRawData, rawData, annualAggregatedData, annualDashboardSummaries, annualSummaryStatusMap, annualSummaryLoadState, annualTargetSummaryLoadState, annualAggregateLoadState, therapistAnnualAggregatedData, inputDate, selectedYear, selectedMonth, permissions, activityPageContextPermissions, activityPlanActionGrants, permissionContext, activityPermissionDiagnostic, storeAccounts, managerAuth, currentUser, userRole, logActivity, manageTherapistMasterAction, navigateToStore, activeView, appId, visibleTherapists, visibleTherapistReports, therapistSummaryState, therapistSchedules, therapistTargets, trainerAuth, systemExclusionState, auditExclusions, handleUpdateAuditExclusions, currentBrand, setCurrentBrandId, getCollectionPath, getDocPath, dailyLoginCount, yesterdayLoginCount, securityConfig, featureFlags, therapistModuleEnabled, isOnline, isLowPowerMode, trackTargetEditorRead, currentDeviceTrust, currentSecurityAccountKey, manageDeviceSecurityAction, reviewDeviceApprovalAction, updateTelegramSecurityAlertConfig, manageApplicationAccountAction, manageAdministrativeSettingAction, manageManagerOrganizationAction, manageManagementDelegationAction, updateModulePermissions, manageActivityPlanAction, manageActivityQuantityAction, manageActivityPerformanceAction, manageActivityPersonalAction, manageStoreDailyReportAction, updateProjectionContext, updateStoreSchedule, getProductionHealthSnapshotAction, publishedSystemVersion, publishedSystemRelease, isDeviceSecuritySuperAdmin, openDeviceApprovalPanel, openDailyAudit, deviceApprovalActionSummary, loginDirectory, fetchGlobalData, managers, delegations, activeDelegations, delegationAccess, accessibleStores, officialStores, delegatedStores, refreshDelegations, canAccessStore, canEditStoreReport, getActiveDelegationForStore, directorLevel, directorPermissionProfile, canDirectorAccessView]); // ★ 依賴陣列也要加
+  }), [user, loading, visibleManagers, visibleManagerOrder, monthlyTargetSummary, monthlyTargetReadState, retryMonthlyTargetSummary, currentLifecycleMasterState, currentDashboardSummary, currentRankingsSummary, currentReportSummaryReady, currentReportSummaryReadyYearMonth, currentReportSummaryReadyBrandId, currentSummaryRecalcFlagState, historicalDetailRefreshState, targets, visibleRawData, rawData, annualAggregatedData, annualDashboardSummaries, annualSummaryStatusMap, annualSummaryLoadState, annualTargetSummaryLoadState, annualAggregateLoadState, therapistAnnualAggregatedData, inputDate, selectedYear, selectedMonth, permissions, activityPageContextPermissions, activityPlanActionGrants, permissionContext, activityPermissionDiagnostic, storeAccounts, managerAuth, currentUser, userRole, logActivity, manageTherapistMasterAction, navigateToStore, activeView, appId, visibleTherapists, visibleTherapistReports, therapistSummaryState, therapistSchedules, therapistTargets, trainerAuth, systemExclusionState, auditExclusions, handleUpdateAuditExclusions, currentBrand, setCurrentBrandId, getCollectionPath, getDocPath, dailyLoginCount, yesterdayLoginCount, securityConfig, featureFlags, therapistModuleEnabled, isOnline, isLowPowerMode, trackTargetEditorRead, currentDeviceTrust, currentSecurityAccountKey, manageDeviceSecurityAction, reviewDeviceApprovalAction, updateTelegramSecurityAlertConfig, manageApplicationAccountAction, manageAdministrativeSettingAction, manageManagerOrganizationAction, manageManagementDelegationAction, updateModulePermissions, manageActivityPlanAction, manageActivityQuantityAction, manageActivityPerformanceAction, manageActivityPersonalAction, manageStoreDailyReportAction, updateProjectionContext, updateStoreSchedule, getProductionHealthSnapshotAction, publishedSystemVersion, publishedSystemRelease, isDeviceSecuritySuperAdmin, openDeviceApprovalPanel, openDailyAudit, deviceApprovalActionSummary, loginDirectory, fetchGlobalData, managers, delegations, activeDelegations, delegationAccess, accessibleStores, officialStores, delegatedStores, refreshDelegations, canAccessStore, canEditStoreReport, getActiveDelegationForStore, directorLevel, directorPermissionProfile, canDirectorAccessView]); // ★ 依賴陣列也要加
   
   const memoizedViews = useMemo(() => {
     return (

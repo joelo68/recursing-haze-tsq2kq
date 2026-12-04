@@ -22,7 +22,7 @@ const DashboardSectionLoading = ({ label }) => (
 
 const DashboardView = () => {
   const {
-    userRole, therapistModuleEnabled, systemExclusionState,
+    userRole, therapistModuleEnabled, systemExclusionState, monthlyTargetReadState, retryMonthlyTargetSummary, selectedYear, selectedMonth, currentBrand,
   } = useContext(AppContext);
   const isTherapistModuleEnabled = therapistModuleEnabled !== false;
 
@@ -55,6 +55,9 @@ const DashboardView = () => {
   );
   const isTherapistViewActive = isTherapistModuleEnabled && viewMode === 'therapist';
 
+  const targetScopeMatches = monthlyTargetReadState?.brandId === currentBrand?.id && monthlyTargetReadState?.yearMonth === `${selectedYear}-${String(selectedMonth).padStart(2, "0")}`;
+  const targetReadStatus = targetScopeMatches ? monthlyTargetReadState?.status : "loading";
+
   return (
     <ViewWrapper>
       <div className="space-y-8 pb-10 w-full min-w-0 relative">
@@ -65,7 +68,7 @@ const DashboardView = () => {
            dailyLoginCount={dailyLoginCount}
            yesterdayLoginCount={yesterdayLoginCount}
            dashboardSummaryStatus={dashboardSummaryStatus}
-           dashboardKpiStatus={dashboardStats?.formalKpiStatus || {}}
+           dashboardKpiStatus={targetReadStatus === "ready" ? (dashboardStats?.formalKpiStatus || {}) : {}}
            storeScopeReady={dashboardStoreScopeReady}
            viewMode={viewMode}
            setViewMode={setViewMode}
@@ -82,7 +85,11 @@ const DashboardView = () => {
 
         {/* 2. 零件二：門市營運視圖 */}
         {isStoreViewActive && (
-          dashboardStats ? (
+          targetReadStatus === "error" ? (
+            <div role="alert" className="rounded-2xl border border-amber-200 bg-amber-50 p-6 text-amber-800">目標資料讀取失敗，請重新讀取。 <button type="button" onClick={retryMonthlyTargetSummary} className="underline font-bold">重新讀取</button></div>
+          ) : targetReadStatus !== "ready" ? (
+            <DashboardSectionLoading label="目標資料載入中..." />
+          ) : dashboardStats ? (
             <StorePerformanceView
               dashboardStats={dashboardStats}
               myStoreRankings={myStoreRankings}
