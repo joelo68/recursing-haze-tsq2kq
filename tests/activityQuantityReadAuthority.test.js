@@ -13,6 +13,7 @@ function makeEnv({ scope = { ok: true, brandId: "cyj", storeId: "台北", operat
   });
   const ref = (key) => ({ key, id: key.split("/").pop(), collection: (name) => ref(`${key}/${name}`), doc: (id) => ref(`${key}/${id}`), get: async () => ({ exists: records.has(key), data: () => structuredClone(records.get(key) || {}) }) });
   const queryCalls = [];
+  const documentsRead = [];
   const makeQuery = (key, filters = [], max = Infinity, after = "") => ({
     where(field, operator, value) {
       return makeQuery(key, [...filters, { field, operator, value }], max, after);
@@ -31,6 +32,7 @@ function makeEnv({ scope = { ok: true, brandId: "cyj", storeId: "台北", operat
             if (operator === ">=") return actual >= value;
             throw new Error(`unexpected_query_operator:${operator}`);
           })).sort((a, b) => a.id.localeCompare(b.id));
+          documentsRead.push(matching.slice(0, max).length);
           return {
             docs: matching.slice(0, max).map(({ id, data }) => ({
               id,
@@ -50,7 +52,7 @@ function makeEnv({ scope = { ok: true, brandId: "cyj", storeId: "台北", operat
   };
   const factory = createActivityQuantityAuthorityFunctions({ admin: { firestore: { FieldValue: { serverTimestamp: () => "SERVER" } } }, db, onRequest: (_o, handler) => handler, requireFirebaseRequestAuth: async () => ({ ok: true, decoded: { drcyjIdentity: true } }), resolveStoreScope: async ({ brandId, storeId, operationalDate }) => scope?.ok ? { ...scope, brandId, storeId, operationalDate } : scope });
   const call = async (overrides = {}) => { const response = { statusCode: 200, body: null, status(code) { this.statusCode = code; return this; }, json(value) { this.body = value; return value; } }; await factory.manageActivityQuantity({ method: "POST", body: { action: "read_quantity_context", brandId: "cyj", storeId: "台北", operationalDate: "2026-11-23", actor: { roleId: "forged", accessibleStores: ["台中"] }, ...overrides } }, response); return response; };
-  return { call, records, queryCalls };
+  return { call, records, queryCalls, documentsRead };
 }
 
 const published = (id, extra = {}) => ({ id, data: { brandId: "cyj", status: "published", name: id, fixedUnitPrice: 1000, publishedAtText: "2026-11-19T00:00:00.000Z", startDate: "2026-11-20", endDate: "2026-11-25", applicableStoreIds: ["台北"], ...extra } });
@@ -78,21 +80,15 @@ test("read command is presentation-only and does not write financial report fiel
   assert.match(source, /read_quantity_context/); assert.doesNotMatch(source, /daily_reports|formalNetCash|operationalAccrual/);
 });
 
-test("database query filters by canonical store", async () => {
-  const otherStores = Array.from({ length: 60 }, (_, i) =>
-    published(`other-${i}`, { applicableStoreIds: ["台中"] })
-  );
+test("database filters by report date while store eligibility remains enforced", async () => {
+  const otherStores = Array.from({ length: 60 }, (_, i) => published(`other-${i}`, { applicableStoreIds: ["台中"] }));
   const env = makeEnv({ plans: [...otherStores, published("target")] });
   const result = await env.call({ storeId: "DR.台北店" });
-
   assert.equal(result.statusCode, 200);
   assert.deepEqual(result.body.activities.map((row) => row.activityPlanId), ["target"]);
-  assert.deepEqual(
-    env.queryCalls[0].find((filter) => filter.field === "applicableStoreIds"),
-    { field: "applicableStoreIds", operator: "array-contains", value: "台北" }
-  );
   assert.deepEqual(env.queryCalls[0], [
-    { field: "applicableStoreIds", operator: "array-contains", value: "台北" },
+    { field: "startDate", operator: "<=", value: "2026-11-23" },
+    { field: "endDate", operator: ">=", value: "2026-11-23" },
   ]);
 });
 
@@ -102,7 +98,8 @@ test("historical activities do not consume the current date limit across pages",
   const result = await env.call();
   assert.equal(result.statusCode, 200);
   assert.deepEqual(result.body.activities.map((row) => row.activityPlanId), ["current"]);
-  assert.ok(env.queryCalls.length >= 3);
+  assert.equal(env.queryCalls.length, 1);
+  assert.deepEqual(env.documentsRead, [1]);
 });
 
 test("database query still rejects more than 50 activities for one store", async () => {
@@ -124,4 +121,33 @@ test("read context follows activity dates and expired lifecycle scope", async ()
   const denied = await env.call();
   assert.equal(denied.statusCode, 403);
   assert.equal(denied.body.code, "lifecycle_date_ineligible");
+});
+
+
+test("cross-month plans and historical store participation respect the selected date", async () => {
+  const plans = [
+    published("cross", {startDate:"2026-10-29",endDate:"2026-12-05", applicableStoreIds:["台中"], participationStoreIds:["台北","台中"], participationPeriods:[{storeId:"台北",startDate:"2026-11-02",endDate:"2026-11-24"},{storeId:"台中",startDate:"2026-10-29",endDate:null}]}),
+    published("not-yet", {participationPeriods:[{storeId:"台北",startDate:"2026-11-24",endDate:null}]}),
+    published("removed", {participationPeriods:[{storeId:"台北",startDate:"2026-11-20",endDate:"2026-11-22"}]}),
+  ];
+  const result = await makeEnv({plans}).call();
+  assert.equal(result.statusCode, 200);
+  assert.deepEqual(result.body.activities.map(x=>x.activityPlanId), ["cross"]);
+});
+
+test("date query paginates without letting other stores consume the eligible limit", async () => {
+  const other = Array.from({length:150}, (_,i) => published(`other-${String(i).padStart(3,'0')}`, { applicableStoreIds:['台中'] }));
+  const env=makeEnv({plans:[...other,published('target')]});
+  const result=await env.call();
+  assert.equal(result.statusCode,200);
+  assert.deepEqual(result.body.activities.map(row=>row.activityPlanId),['target']);
+  assert.equal(env.queryCalls.length,2);
+  assert.deepEqual(env.documentsRead,[100,51]);
+});
+
+test("unrelated store malformed history does not break the authorized store", async () => {
+  const env=makeEnv({plans:[published('other',{applicableStoreIds:['台中'],participationStoreIds:['台中'],participationPeriods:[{storeId:'台中',startDate:'bad',endDate:null}]}),published('target')]});
+  const result=await env.call();
+  assert.equal(result.statusCode,200);
+  assert.deepEqual(result.body.activities.map(row=>row.activityPlanId),['target']);
 });

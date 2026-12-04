@@ -10,12 +10,24 @@ const {buildPersonalRanking} = require('./activityPersonalRanking.cjs');
 function createPersonalActivityService({repo}) {
   if (!repo || typeof repo.transaction !== 'function') throw new Error('repository_invalid');
   async function execute(request, auth) {
-    if (!request || !['read','read_targets','write_targets'].includes(request.operation) || !request.brandId || !request.planId || !request.storeId) throw new Error('request_invalid');
+    if (!request || !['read','read_many','read_targets','write_targets'].includes(request.operation) || !request.brandId || !request.planId || (request.operation !== 'read_many' && !request.storeId)) throw new Error('request_invalid');
+    if (request.operation === 'read_many' && (!Array.isArray(request.storeIds) || !request.storeIds.length || request.storeIds.length > 100 || new Set(request.storeIds).size !== request.storeIds.length)) throw new Error('request_invalid');
     return repo.transaction(async tx => {
       const identity = await tx.verifyIdentity(auth);
       const permissions = await tx.readPermissions(identity);
       const scope = await tx.readScope(identity);
       const plan = await tx.readPlan(request.brandId,request.planId);
+      if (request.operation === 'read_many') {
+        if (identity.roleId === 'therapist') throw new Error('action_permission_denied');
+        for (const storeId of request.storeIds) authorizePersonalActivity({identity,brandId:request.brandId,plan,storeId,scope,permissions,operation:'read'});
+        const employees = await tx.readEmployees(request.brandId, null);
+        const results = await Promise.all(request.storeIds.map(async storeId => {
+          const [targetData, rows] = await Promise.all([tx.readTargets(request.brandId,request.planId,storeId),tx.readPersonalReports(request.brandId,request.planId,storeId,plan.startDate,plan.endDate)]);
+          const targets=Object.fromEntries((targetData?.targets||[]).map(row=>[row.accountId,row.groups]));
+          return {storeId,ranking:buildPersonalRanking({rows,targets,storeId,brandId:request.brandId,planId:request.planId,startDate:plan.startDate,endDate:plan.endDate,viewerId:identity.accountId,includeViewer:false,employees:employees.filter(employee=>employee.storeId===storeId)})};
+        }));
+        return {ok:true,results};
+      }
       authorizePersonalActivity({identity,brandId:request.brandId,plan,storeId:request.storeId,scope,permissions,operation:request.operation});
       if (request.operation === 'read_targets') {
         const employees=await tx.readEmployees(request.brandId,request.storeId);
@@ -31,7 +43,8 @@ function createPersonalActivityService({repo}) {
         if ((previous?.revision || 0)!==request.expectedRevision) throw new Error('revision_conflict');
         const next={revision:request.expectedRevision+1,targets:rows};
         await tx.saveTargetsAndAudit({brandId:request.brandId,planId:request.planId,storeId:request.storeId,actorId:identity.accountId,previous:previous||null,next});
-        return {ok:true,revision:next.revision};
+        const byId=new Map(rows.map(row=>[row.accountId,row.groups]));
+        return {ok:true,storeId:request.storeId,revision:next.revision,employees:employees.map(e=>({accountId:e.accountId,name:e.name||e.accountId,groups:byId.has(e.accountId)?byId.get(e.accountId):null})),storeTarget:plan.targetGroupsByStoreId?.[request.storeId]??null};
       }
       const [targetData,rows,employees]=await Promise.all([tx.readTargets(request.brandId,request.planId,request.storeId),tx.readPersonalReports(request.brandId,request.planId,request.storeId,plan.startDate,plan.endDate),identity.roleId==='therapist'?Promise.resolve([]):tx.readEmployees(request.brandId,request.storeId)]);
       const targets=Object.fromEntries((targetData?.targets||[]).map(row=>[row.accountId,row.groups]));

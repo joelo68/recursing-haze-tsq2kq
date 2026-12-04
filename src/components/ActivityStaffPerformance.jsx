@@ -20,9 +20,10 @@ export default function ActivityStaffPerformance({ plans = [], manageActivityPer
     try {
       const requested = storeId ? [storeId] : stores;
       if (!requested.length) throw Error('empty');
-      const responses = await Promise.all(requested.map(id => manageActivityPersonalAction({ operation: 'read', planId, storeId: id })));
+      const result = await manageActivityPersonalAction({ operation: 'read_many', planId, storeIds: requested });
       if (current !== epoch.current) return;
-      if (responses.some((r, i) => !r?.ok || r.storeId !== requested[i] || !Array.isArray(r.ranking))) throw Error('invalid');
+      const responses = result?.results;
+      if (!result?.ok || !Array.isArray(responses) || responses.length !== requested.length || responses.some((r, i) => r.storeId !== requested[i] || !Array.isArray(r.ranking))) throw Error('invalid');
       setResults(responses.flatMap((r, i) => r.ranking.map(person => ({ ...person, storeId: requested[i] }))));
     } catch { if (current === epoch.current) setError('無法讀取人員戰績，請確認活動及門市權限後重試。'); }
     finally { if (current === epoch.current) setBusy(false); }

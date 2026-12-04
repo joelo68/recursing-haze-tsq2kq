@@ -65,7 +65,10 @@ export default function ActivityPersonalPanel({ plans = [], userRole, canChangeT
       const result = await run('write_targets', { expectedRevision: data.revision, targets });
       if (result) {
         setDirty(false);
-        const refreshed = await run('read_targets');
+        // The save response contains the freshly validated roster. Older
+        // servers do not return it, so retain the existing reload fallback.
+        const refreshed = Array.isArray(result.employees) ? result : await run('read_targets');
+        if (refreshed === result) setData(result);
         if (refreshed) setNotice('管理師目標已儲存。');
         else setError('目標已儲存，但重新讀取失敗，請再讀取確認。');
       }
