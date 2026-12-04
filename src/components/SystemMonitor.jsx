@@ -887,7 +887,7 @@ const SystemMonitor = () => {
     setReleaseIdentityError("");
     try {
       const publishedRelease = await fetchPublishedReleaseIdentity(isLocalDevelopment
-        ? { origin: "https://joelo68.github.io" }
+        ? { origin: import.meta.env.VITE_DRCYJ_E2E === "1" ? window.location.origin : "https://joelo68.github.io" }
         : undefined);
       const next = buildReleaseIdentityStatus({
         appVersion,
