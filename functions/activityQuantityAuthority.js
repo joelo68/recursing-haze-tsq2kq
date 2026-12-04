@@ -128,37 +128,31 @@ function createActivityQuantityAuthorityFunctions({
         const lifecycleSnap = await lifecycleMasterRef(db, request.brandId).get();
         if (!lifecycleSnap.exists) throw new ActivityQuantityError("lifecycle_not_ready", 409);
         assertStoreEligibleAtDate(lifecycleSnap.data() || {}, request);
-        const queryStoreId = normalizeStoreLifecycleCore(request.storeId);
-        if (!queryStoreId) throw new ActivityQuantityError("quantity_read_request_invalid");
-        // Keep this request on Firestore's automatic single-field array index.
-        // Combining the store-array filter with two date ranges requires a
-        // deployed composite index and otherwise fails as an unhandled 500.
-        // The complete published/date/effective-date eligibility contract is
-        // retained below before any quantity document is read.
+        // Reuse the existing activity-list date index. The business date may
+        // fall anywhere within a cross-month plan; store participation is still
+        // checked below, after the authenticated store scope has been verified.
         const plansRef = planCollection(db, request.brandId);
-        const readStorePlans = async (field) => {
-          const rows = [];
-          let last = null;
-          do {
-            let query = plansRef.where(field, "array-contains", queryStoreId).orderBy("__name__").limit(100);
-            if (last) query = query.startAfter(last);
-            const page = await query.get();
-            rows.push(...page.docs);
-            if (rows.length > 5000) throw new ActivityQuantityError("eligible_plan_query_too_broad", 409);
-            last = page.docs.length === 100 ? page.docs[page.docs.length - 1] : null;
-          } while (last);
-          return rows;
-        };
-        const [currentRows, historyRows] = await Promise.all([
-          readStorePlans("applicableStoreIds"), readStorePlans("participationStoreIds"),
-        ]);
-        const merged = new Map([...currentRows, ...historyRows].map((row) => [row.id, row]));
-        const eligiblePlans = [...merged.values()].filter((row) => {
+        const rows = [];
+        let cursor = null;
+        do {
+          let query = plansRef.where("startDate", "<=", request.operationalDate)
+            .where("endDate", ">=", request.operationalDate)
+            .orderBy("startDate").orderBy("endDate").limit(100);
+          if (cursor) query = query.startAfter(cursor);
+          const page = await query.get();
+          rows.push(...page.docs);
+          if (rows.length > 5000) throw new ActivityQuantityError("eligible_plan_query_too_broad", 409);
+          cursor = page.docs.length === 100 ? page.docs[page.docs.length - 1] : null;
+        } while (cursor);
+        const eligiblePlans = rows.filter((row) => {
           const plan = row.data() || {};
+          const storeLinked = [plan.applicableStoreIds, plan.participationStoreIds]
+            .some((stores) => Array.isArray(stores) && stores.includes(request.storeId));
           return plan.brandId === request.brandId
             && plan.status === "published"
             && String(plan.startDate || "") <= request.operationalDate
             && request.operationalDate <= String(plan.endDate || "")
+            && storeLinked
             && (Array.isArray(plan.participationPeriods)
               ? isParticipating(plan.participationPeriods, request.storeId, request.operationalDate)
               : Array.isArray(plan.applicableStoreIds) && plan.applicableStoreIds.map(normalizeDelegationStoreCore).includes(request.storeId));
