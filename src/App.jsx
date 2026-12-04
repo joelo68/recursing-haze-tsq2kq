@@ -62,7 +62,7 @@ import { fetchPublishedReleaseIdentity, getLoadedEntryAsset } from "./utils/rele
 // ==========================================
 // ★ 系統核心版本號 (終極動態快取版)
 // ==========================================
-const CURRENT_APP_VERSION = "3.7.0";
+const CURRENT_APP_VERSION = "3.7.1";
 const LOCAL_EMULATOR_FUNCTION_ORIGIN = "http://127.0.0.1:5001/demo-drcyj-activity-sales/us-central1";
 const LOCAL_EMULATOR_FUNCTIONS = new Set([
   "checkDeviceAccess",
