@@ -10,7 +10,7 @@
     "lint": "eslint .",
     "preview": "vite preview",
     "predeploy": "npm run build",
-    "deploy": "npm run build && gh-pages -d dist",
+    "deploy": "npm run build && gh-pages -d dist --add",
     "ci:validate": "node scripts/ci-validate.mjs",
     "ci:rules": "npx --yes firebase-tools@15.30.2 emulators:exec --project demo-drcyj-ci --only firestore,auth \"node --test --test-concurrency=1 tests/*RulesEmulator.test.mjs\"",
     "e2e:serve": "vite --config vite.e2e.config.js --host 127.0.0.1 --port 4174 --strictPort",

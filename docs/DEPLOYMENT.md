@@ -19,6 +19,8 @@
 
 因此 deploy 新 bundle **不再等同立即強制全員更新**。最高管理者可先確認正式 release identity，再決定何時發布更新 marker。
 
+前端部署使用 `gh-pages -d dist --add`，保留先前發布的帶雜湊名稱載入檔，讓尚未重新載入的瀏覽器仍可開啟延遲載入頁面；新版 `index.html` 與 `release.json` 仍由本次建置覆蓋。此設定從採用後的部署開始保留檔案，不能補回已刪除的舊檔。直接使用 `gh-pages` 發布時也須加上 `--add`；舊檔會累積，後續清理需另行規劃。
+
 `release.json` 仍是正式靜態 release identity：
 
 ```text
