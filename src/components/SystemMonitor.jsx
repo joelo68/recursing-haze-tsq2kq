@@ -837,6 +837,7 @@ const SystemMonitor = () => {
     typeof window !== "undefined" &&
     ["localhost", "127.0.0.1"].includes(String(window.location?.hostname || "").toLowerCase())
   );
+  const isLocalDevelopment = import.meta.env.DEV && isLocalReleaseControlPreview;
 
   const deployedRelease = releaseIdentity?.publishedRelease || null;
   const releaseMarker = publishedSystemRelease && typeof publishedSystemRelease === "object"
@@ -856,6 +857,7 @@ const SystemMonitor = () => {
   );
 
   const canPublishRelease = Boolean(
+    !isLocalDevelopment &&
     String(currentBrand?.id || "") === "cyj" &&
     canManageDeviceSecurity &&
     currentDeviceTrust?.status === "trusted" &&
@@ -884,13 +886,16 @@ const SystemMonitor = () => {
     setReleaseIdentityLoading(true);
     setReleaseIdentityError("");
     try {
-      const publishedRelease = await fetchPublishedReleaseIdentity();
+      const publishedRelease = await fetchPublishedReleaseIdentity(isLocalDevelopment
+        ? { origin: import.meta.env.VITE_DRCYJ_E2E === "1" ? window.location.origin : "https://joelo68.github.io" }
+        : undefined);
       const next = buildReleaseIdentityStatus({
         appVersion,
         publishedSystemVersion,
         loadedEntryAsset: getLoadedEntryAsset(),
         publishedRelease,
         serviceWorkerState: getServiceWorkerRuntimeState(),
+        localDevelopment: isLocalDevelopment,
       });
       setReleaseIdentity(next);
       return next;
@@ -901,6 +906,7 @@ const SystemMonitor = () => {
         loadedEntryAsset: getLoadedEntryAsset(),
         publishedRelease: null,
         serviceWorkerState: getServiceWorkerRuntimeState(),
+        localDevelopment: isLocalDevelopment,
       });
       setReleaseIdentity(next);
       setReleaseIdentityError(error?.message || "正式版本資訊暫時無法取得。");
@@ -908,7 +914,7 @@ const SystemMonitor = () => {
     } finally {
       setReleaseIdentityLoading(false);
     }
-  }, [appVersion, publishedSystemVersion, releaseIdentity]);
+  }, [appVersion, publishedSystemVersion, releaseIdentity, isLocalDevelopment]);
 
   const publishRelease = useCallback(async () => {
     const target = releaseIdentity?.publishedRelease;
@@ -1301,7 +1307,7 @@ const SystemMonitor = () => {
                       <div>
                         <p className="text-sm font-black text-stone-700">正式版本</p>
                         <p className="mt-1 text-xs font-bold leading-5 text-stone-400">
-                          比對目前瀏覽器、正式發布檔與既有 system_version 更新標記
+                          {isLocalDevelopment ? "本機開發程式與正式網站發布資訊分開顯示" : "比對目前瀏覽器、正式發布檔與既有 system_version 更新標記"}
                         </p>
                       </div>
                       <div className="flex flex-wrap items-center justify-end gap-2">
@@ -1343,7 +1349,7 @@ const SystemMonitor = () => {
                       <>
                         <div className="mt-4 grid grid-cols-2 gap-2 lg:grid-cols-4">
                           <div className="rounded-xl bg-stone-50 px-3 py-2.5">
-                            <p className="text-[10px] font-black tracking-wide text-stone-400">目前版本</p>
+                            <p className="text-[10px] font-black tracking-wide text-stone-400">{isLocalDevelopment ? "本機版本" : "目前版本"}</p>
                             <p className="mt-1 truncate text-sm font-black text-stone-700">v{releaseIdentity.appVersion || "-"}</p>
                           </div>
                           <div className="rounded-xl bg-stone-50 px-3 py-2.5">
@@ -1355,7 +1361,7 @@ const SystemMonitor = () => {
                           <div className="rounded-xl bg-stone-50 px-3 py-2.5">
                             <p className="text-[10px] font-black tracking-wide text-stone-400">目前載入檔</p>
                             <p className="mt-1 truncate font-mono text-[11px] font-black text-stone-700">
-                              {releaseIdentity.loadedEntryAsset?.replace(/^assets\//, "") || "-"}
+                              {releaseIdentity.loadedEntryAsset?.replace(/^assets\//, "") || (isLocalDevelopment ? "開發模式・未打包" : "-")}
                             </p>
                           </div>
                           <div className="rounded-xl bg-stone-50 px-3 py-2.5">

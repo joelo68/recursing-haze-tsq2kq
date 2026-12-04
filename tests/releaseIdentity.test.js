@@ -66,6 +66,23 @@ test("P1-RH missing published release stays unavailable instead of inventing rel
   assert.deepEqual(status.unavailable, ["publishedRelease"]);
 });
 
+test("local development shows published information without treating an unbundled entry as an error", () => {
+  const status = buildReleaseIdentityStatus({ appVersion: "3.6.1", publishedSystemVersion: "3.6.1", publishedRelease: release, localDevelopment: true });
+  assert.equal(status.status, "local");
+  assert.equal(status.label, "本機開發模式");
+  assert.equal(status.publishedRelease.sourceCommit, release.sourceCommit);
+  assert.deepEqual(status.unavailable, []);
+  const different = buildReleaseIdentityStatus({ appVersion: "3.6.0", publishedRelease: release, localDevelopment: true });
+  assert.match(different.detail, /版本不同/);
+});
+
+test("local development reports an actual failure to read the published release", () => {
+  const status = buildReleaseIdentityStatus({ appVersion: "3.6.1", publishedRelease: null, localDevelopment: true });
+  assert.equal(status.status, "attention");
+  assert.match(status.detail, /無法取得正式網站/);
+  assert.deepEqual(status.unavailable, ["publishedRelease"]);
+});
+
 test("P1-RH release.json contract validates version, commit and entry asset", () => {
   assert.deepEqual(normalizePublishedReleaseIdentity(release), release);
   assert.throws(

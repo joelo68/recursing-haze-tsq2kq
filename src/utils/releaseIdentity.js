@@ -73,6 +73,7 @@ export function buildReleaseIdentityStatus({
   loadedEntryAsset = "",
   publishedRelease = null,
   serviceWorkerState = null,
+  localDevelopment = false,
 } = {}) {
   const localVersion = normalizeVersion(appVersion);
   const systemVersion = normalizeVersion(publishedSystemVersion);
@@ -93,12 +94,12 @@ export function buildReleaseIdentityStatus({
 
   if (!release) unavailable.push("publishedRelease");
   if (!localVersion) unavailable.push("appVersion");
-  if (!localAsset) unavailable.push("loadedEntryAsset");
+  if (!localAsset && !localDevelopment) unavailable.push("loadedEntryAsset");
 
   if (release && localVersion && release.appVersion !== localVersion) {
     mismatches.push("appVersion");
   }
-  if (release && localAsset && release.entryAsset !== localAsset) {
+  if (!localDevelopment && release && localAsset && release.entryAsset !== localAsset) {
     mismatches.push("entryAsset");
   }
 
@@ -111,10 +112,18 @@ export function buildReleaseIdentityStatus({
   let label = "正式版本一致";
   let detail = "目前瀏覽器載入內容與正式發布資訊一致。";
 
-  if (unavailable.length > 0) {
+  if (localDevelopment && release && localVersion) {
+    status = "local";
+    label = "本機開發模式";
+    detail = release.appVersion !== localVersion
+      ? "本機程式版本與正式網站版本不同；本機程式尚未打包。"
+      : systemVersionMismatch
+      ? "本機以開發模式執行；正式網站版本與更新標記不同。"
+      : "本機以開發模式執行；正式網站的發布資訊顯示於下方。";
+  } else if (unavailable.length > 0) {
     status = "attention";
-    label = "正式版本資訊待確認";
-    detail = "部分發布資訊暫時無法取得，請重新檢查。";
+    label = localDevelopment ? "本機開發模式・正式資訊待確認" : "正式版本資訊待確認";
+    detail = localDevelopment ? "無法取得正式網站發布資訊，請重新檢查。" : "部分發布資訊暫時無法取得，請重新檢查。";
   } else if (mismatches.includes("appVersion") || mismatches.includes("entryAsset")) {
     status = "stale";
     label = "目前瀏覽器不是最新發布內容";
