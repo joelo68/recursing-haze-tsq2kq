@@ -1,3 +1,4 @@
+import LoginReportReminder from "./components/LoginReportReminder.jsx";
 import { resolveLoginDirectorySummaryStatus } from "./utils/loginOrganizationReadiness.js";
 import { listenToTargetSummary } from "./utils/targetSummaryListener.js";
 // src/App.jsx
@@ -6090,6 +6091,8 @@ if (isUpdating) {
 
   return (
     <AppContext.Provider value={contextValue}>
+      {isLocalEmulatorMode && <div className="fixed bottom-2 right-2 z-[1500] rounded-full bg-indigo-700 px-3 py-1 text-xs font-bold text-white shadow">隔離測試資料</div>}
+      <LoginReportReminder enabled={hasVerifiedApplicationSession} role={userRole} user={currentUser} brandId={currentBrandId} getCollectionPath={getCollectionPath} accessibleStores={accessibleStores} exclusionsReady={systemExclusionState.ready && systemExclusionState.brandId === currentBrandId} exclusions={auditExclusions} therapists={therapists} onGo={() => handleProtectedSetActiveView("input")} />
       {!isOnline && (
         <div className="fixed top-0 left-0 right-0 bg-rose-500 text-white z-[999999] py-2 px-4 flex items-center justify-center gap-2 shadow-md animate-in slide-in-from-top-full duration-300">
           <WifiOff size={18} className="animate-pulse" />
