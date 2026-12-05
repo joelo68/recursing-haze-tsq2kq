@@ -56,6 +56,7 @@ test("Regional and Ranking current/detail consume shared Formal authority withou
 test("Daily and Audit use Lifecycle expected-date authority and report document presence", () => {
   const daily = read("src/components/DailyView.jsx");
   const audit = read("src/components/AuditView.jsx");
+  const auditMatrix = read("src/utils/dailyAuditMatrix.js");
   assert.match(daily, /aggregateFormalMetrics/);
   assert.match(daily, /isLifecycleEntryExpectedForDate/);
   assert.match(daily, /isReported:\s*false/);
@@ -64,9 +65,10 @@ test("Daily and Audit use Lifecycle expected-date authority and report document 
   assert.doesNotMatch(daily, /\(Number\(report\.cash\) \|\| 0\)\s*-\s*\(Number\(report\.refund\) \|\| 0\)/);
 
   assert.match(audit, /getLifecycleEligibleStoreEntries/);
-  assert.match(audit, /isLifecycleEntryExpectedForDate\(store\.lifecycleEntry, dateStr\)/);
-  assert.match(audit, /submittedStoreSet/);
-  assert.match(audit, /cleanStoreName\(row\?\.storeName \|\| row\?\.store \|\| ""\)/);
+  assert.match(audit, /buildDailyAuditMatrix/);
+  assert.match(auditMatrix, /isLifecycleEntryExpectedForDate\(store\.lifecycleEntry, dateStr\)/);
+  assert.match(auditMatrix, /submittedStoreSet/);
+  assert.match(auditMatrix, /cleanStoreName\(row\?\.storeName \|\| row\?\.store \|\| ""\)/);
   assert.doesNotMatch(audit, /sub\.includes\(id\)/);
   assert.match(audit, /門市營運期間設定尚未完成，因此店家日報暫不判定漏報/);
 });
