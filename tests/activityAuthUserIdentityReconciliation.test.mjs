@@ -54,9 +54,10 @@ test("interactive Custom Token user is published only after claims, attempt, and
 
 test("publishing a matching verified user does not retire the completed Authority context", () => {
   assert.match(userTransitionReset, /const userMatchesVerifiedApplicationIdentity = Boolean\([\s\S]*String\(user\.uid \|\| ""\) === String\(verifiedIdentity\.uid \|\| ""\)/);
-  const preserveAt = userTransitionReset.indexOf("if (userMatchesVerifiedApplicationIdentity) return;");
+  const preserveStart = userTransitionReset.indexOf("if (userMatchesVerifiedApplicationIdentity) {");
+  const preserveAt = userTransitionReset.indexOf("return;", preserveStart);
   const retireAt = userTransitionReset.indexOf("activityPermissionRequestRef.current += 1;");
-  assert.ok(preserveAt >= 0 && retireAt > preserveAt, "only a real transition may invalidate permission authority");
+  assert.ok(preserveStart >= 0 && preserveAt > preserveStart && retireAt > preserveAt, "only a real transition may invalidate permission authority");
   assert.match(userTransitionReset, /setPermissions\(DEFAULT_PERMISSIONS\);/);
 });
 
@@ -67,6 +68,18 @@ test("persisted user is published only after refreshed claims, request, and curr
   assert.match(restore, /restoreRequestId !== applicationSessionRestoreRequestRef\.current/);
   assert.match(restore, /auth\.currentUser\?\.uid !== uid/);
   assert.match(restore, /setApplicationSessionIdentity\(restoredIdentity\);[\s\S]*setUser\(firebaseUser\);/);
+});
+
+test("retired restores cannot restart authority reads during an interactive session", () => {
+  const effect = section("const pending = pendingApplicationSessionRestore;", "// B1C2E-2");
+  const guardAt = effect.indexOf("pending.restoreRequestId !== applicationSessionRestoreRequestRef.current");
+  const fetchAt = effect.indexOf("await fetchApplicationSessionAuthority(identity)");
+  assert.ok(guardAt >= 0 && fetchAt > guardAt);
+  assert.match(login, /applicationSessionRestoreRequestRef\.current \+= 1;\s*setPendingApplicationSessionRestore\(null\);/);
+  const logout = section("const handleLogout = useCallback", "useEffect(() => {\n    const globalVersionRef");
+  assert.match(logout, /applicationSessionRestoreRequestRef\.current \+= 1;\s*setPendingApplicationSessionRestore\(null\);/);
+  assert.match(effect, /await handleLogoutRef\.current\(/);
+  assert.doesNotMatch(effect, /\[pendingApplicationSessionRestore, currentBrandId, fetchApplicationSessionAuthority, handleLogout\]/);
 });
 
 test("verified UID forms the same ready principal consumed by SettingsView", () => {

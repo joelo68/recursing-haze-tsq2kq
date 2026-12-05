@@ -19,7 +19,7 @@ test("persisted identity restoration never creates an operational shell without 
   assert.match(restore, /if \(!authorityReady\)/);
   assert.match(restore, /status: "reverify_required"/);
   assert.match(restore, /需要重新驗證裝置信任，請重新登入。/);
-  assert.match(restore, /await handleLogout\("已還原工作階段需重新驗證裝置信任"\)/);
+  assert.match(restore, /await handleLogoutRef\.current\("已還原工作階段需重新驗證裝置信任"\)/);
   assert.doesNotMatch(restore, /setUserRole\(roleId\)/);
   assert.doesNotMatch(restore, /status: "trusted"/);
 });
