@@ -2449,6 +2449,7 @@ export default function App() {
     attemptState.current = null;
     attemptState.epoch += 1;
     applicationSessionRestoreRequestRef.current += 1;
+    setPendingApplicationSessionRestore(null);
     permissionPublicationEpochRef.current += 1;
     setPermissionContext({ status: "unready", brandId: "", principalKey: "", requestEpoch: permissionPublicationEpochRef.current, requestType: "", revision: 0 });
     applicationSessionIdentityRef.current = null;
@@ -2493,6 +2494,10 @@ export default function App() {
       setUser(null);
     }
   }, [currentUser, userRole, logActivity, securityConfig]);
+  // Restore should not restart merely because logout's captured settings or
+  // user details changed while its authority request was in flight.
+  const handleLogoutRef = useRef(handleLogout);
+  handleLogoutRef.current = handleLogout;
 
   useEffect(() => {
     const globalVersionRef = doc(db, "artifacts", appId, "public", "data", "global_settings", "system_version");
@@ -3146,6 +3151,9 @@ export default function App() {
   useEffect(() => {
     const pending = pendingApplicationSessionRestore;
     if (!pending) return undefined;
+    // A newer login or logout has retired this restore. Never start an
+    // authority read for it, even if an old pending state survives a race.
+    if (pending.restoreRequestId !== applicationSessionRestoreRequestRef.current) return undefined;
 
     const identity = pending.restoredIdentity || {};
     const brandId = String(identity.brandId || "").trim().toLowerCase();
@@ -3200,12 +3208,12 @@ export default function App() {
       // the restored brand. Return to the existing three-brand selector while
       // preserving every identity and device-trust fail-closed transition.
       setHasSelectedBrand(false);
-      await handleLogout("已還原工作階段需重新驗證裝置信任");
+      await handleLogoutRef.current("已還原工作階段需重新驗證裝置信任");
     };
 
     restoreAuthority();
     return () => { cancelled = true; };
-  }, [pendingApplicationSessionRestore, currentBrandId, fetchApplicationSessionAuthority, handleLogout]);
+  }, [pendingApplicationSessionRestore, currentBrandId, fetchApplicationSessionAuthority]);
 
   // B1C2E-2：只有登入畫面監聽 1 份 sanitized directory summary。
   // 已登入營運頁不常駐此 listener；無 polling、無 therapists collection listener。
@@ -4640,6 +4648,7 @@ export default function App() {
     attemptState.current = loginAttempt;
     attemptState.retiredUids.delete(loginAttempt.uid);
     applicationSessionRestoreRequestRef.current += 1;
+    setPendingApplicationSessionRestore(null);
     permissionPublicationEpochRef.current += 1;
     setPermissionContext({ status: "unready", brandId: "", principalKey: "", requestEpoch: permissionPublicationEpochRef.current, requestType: "", revision: 0 });
     setLoading(false);
