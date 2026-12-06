@@ -94,7 +94,9 @@ const DashboardHeader = ({
   const cashTargetStatus = String(dashboardKpiStatus?.cashTarget || "");
   const accrualTargetStatus = String(dashboardKpiStatus?.accrualTarget || "");
   const reportingStatus = String(dashboardKpiStatus?.reportingStatus || "");
-  if (reportingStatus === "DATA_INCOMPLETE") {
+  if (userRole === "therapist" && dashboardKpiStatus?.personalReportingStatus === "incomplete") kpiWarnings.push("個人日報尚未完整（目前顯示已回報累計）");
+  if (userRole === "therapist" && ["error", "unavailable"].includes(dashboardKpiStatus?.personalReportingStatus)) kpiWarnings.push("個人回報狀態暫無法確認");
+  if (userRole !== "therapist" && reportingStatus === "DATA_INCOMPLETE") {
     kpiWarnings.push("回報尚未完整（目前顯示已回報累計）");
   }
   if (cashActualStatus === "DATA_INCOMPLETE") kpiWarnings.push("現金實績資料不足");

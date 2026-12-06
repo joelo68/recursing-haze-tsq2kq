@@ -37,7 +37,7 @@ test("Dashboard current/detail uses canonical Formal authority, disables raw tar
   assert.match(header, /現金目標資料不足/);
   assert.match(header, /權責實績資料不足/);
   assert.match(header, /權責目標資料不足/);
-  assert.match(view, /dashboardKpiStatus=\{targetReadStatus === "ready" \? \(dashboardStats\?\.formalKpiStatus \|\| \{\}\) : \{\}\}/);
+  assert.match(view, /userRole === "therapist" \? \{ personalReportingStatus: personalStatus \} : \(targetReadStatus === "ready" \? \(dashboardStats\?\.formalKpiStatus \|\| \{\}\) : \{\}\)/);
   assert.doesNotMatch(hook, /\(Number\(report\.cash\) \|\| 0\)\s*-\s*\(Number\(report\.refund\) \|\| 0\)/);
 });
 

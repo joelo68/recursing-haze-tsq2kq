@@ -1,3 +1,4 @@
+import { resolvePersonalDashboardReporting } from "../utils/personalDashboardReporting.js";
 // src/components/DashboardView.jsx
 import React, { useContext } from "react";
 // 👇 已經幫您在這裡補上 CheckCircle 了！
@@ -22,7 +23,7 @@ const DashboardSectionLoading = ({ label }) => (
 
 const DashboardView = () => {
   const {
-    userRole, therapistModuleEnabled, systemExclusionState, monthlyTargetReadState, retryMonthlyTargetSummary, selectedYear, selectedMonth, currentBrand,
+    userRole, currentUser, personalReportStatus, therapistModuleEnabled, systemExclusionState, monthlyTargetReadState, retryMonthlyTargetSummary, selectedYear, selectedMonth, currentBrand,
   } = useContext(AppContext);
   const isTherapistModuleEnabled = therapistModuleEnabled !== false;
 
@@ -57,6 +58,8 @@ const DashboardView = () => {
 
   const targetScopeMatches = monthlyTargetReadState?.brandId === currentBrand?.id && monthlyTargetReadState?.yearMonth === `${selectedYear}-${String(selectedMonth).padStart(2, "0")}`;
   const targetReadStatus = targetScopeMatches ? monthlyTargetReadState?.status : "loading";
+  const personalMonth = `${selectedYear}-${String(selectedMonth).padStart(2, "0")}`;
+  const personalStatus = resolvePersonalDashboardReporting({ role: userRole, currentUser, brandId: currentBrand?.id, yearMonth: personalMonth, personalReportStatus });
 
   return (
     <ViewWrapper>
@@ -68,7 +71,7 @@ const DashboardView = () => {
            dailyLoginCount={dailyLoginCount}
            yesterdayLoginCount={yesterdayLoginCount}
            dashboardSummaryStatus={dashboardSummaryStatus}
-           dashboardKpiStatus={targetReadStatus === "ready" ? (dashboardStats?.formalKpiStatus || {}) : {}}
+           dashboardKpiStatus={userRole === "therapist" ? { personalReportingStatus: personalStatus } : (targetReadStatus === "ready" ? (dashboardStats?.formalKpiStatus || {}) : {})}
            storeScopeReady={dashboardStoreScopeReady}
            viewMode={viewMode}
            setViewMode={setViewMode}

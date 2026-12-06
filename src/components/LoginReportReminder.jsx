@@ -26,7 +26,7 @@ const storeOf = t => normalizeStoreLifecycleCore(t.storeName || t.store || t.hom
 const display = t => t.name || t.therapistName || t.displayName || String(t.id || '未命名');
 const fmt = date => `${Number(date.slice(5,7))}/${Number(date.slice(8,10))}`;
 
-export default function LoginReportReminder({ enabled, role, user, brandId, getCollectionPath, accessibleStores, exclusionsReady, exclusions, therapists, onGo }) {
+export default function LoginReportReminder({ enabled, role, user, brandId, getCollectionPath, accessibleStores, exclusionsReady, exclusions, therapists, activeView, onPersonalStatusChange, onGo }) {
   const [rows, setRows] = useState([]);
   const [error, setError] = useState(false);
   const dismissedKey = useRef('');
@@ -39,13 +39,15 @@ export default function LoginReportReminder({ enabled, role, user, brandId, getC
     let cancelled = false;
     setRows([]); setError(false);
     if (!enabled) dismissedKey.current = '';
-    if (!enabled || !['manager','store','therapist'].includes(role) || !user || !brandId || !exclusionsReady || dismissedKey.current === sessionKey) return () => { cancelled = true; };
+    if (role === 'therapist' && activeView !== 'dashboard') return () => { cancelled = true; };
+    if (!enabled || !['manager','store','therapist'].includes(role) || !user || !brandId || !exclusionsReady) return () => { cancelled = true; };
     const stores = JSON.parse(storesKey), excluded = JSON.parse(exclusionKey), person = JSON.parse(therapistKey);
     if (role === 'therapist' && !person) return () => { cancelled = true; };
     if (role !== 'therapist' && stores.length === 0) return () => { cancelled = true; };
     const load = async () => {
       const policy = getDailyAuditPolicy(), ym = policy.todayYearMonth, year = ym.slice(0,4), month = ym.slice(5,7);
-      if (policy.reportingDate < `${ym}-01`) return;
+      if (role === 'therapist') onPersonalStatusChange?.({ sessionKey, yearMonth: ym, status: 'loading' });
+      if (policy.reportingDate < `${ym}-01`) { if (!cancelled && role === 'therapist') onPersonalStatusChange?.({ sessionKey, yearMonth: ym, status: 'complete' }); return; }
       const lifecyclePromise = getDocFromServer(doc(getCollectionPath('store_lifecycle'), 'master'));
       const reportsName = role === 'therapist' ? 'therapist_daily_reports' : 'daily_reports';
       const reportsPromise = getDocsFromServer(query(getCollectionPath(reportsName), where('date','>=',`${ym}-01`), where('date','<=',`${ym}-31`)));
@@ -68,11 +70,15 @@ export default function LoginReportReminder({ enabled, role, user, brandId, getC
       const validPerson = person && (!person.onboardDate || new Date(person.onboardDate) <= end) && (!person.resignDate || new Date(person.resignDate) >= start) && (person.resignDate || (person.status !== 'resigned' && person.isActive !== false)) && (!storeOf(person) || activeStoresForCalendar.length === 0 || activeStoresForCalendar.some(s => s.id === storeOf(person)));
       const matrix = buildDailyAuditMatrix({selectedYear:year,selectedMonth:month,rawData:role === 'therapist' ? [] : reports,activeStoresForCalendar,validTherapistsForMonth:validPerson ? [person] : [],therapistSchedules:schedules,therapistReports:role === 'therapist' ? reports : [],isTherapistMatch:match,brandPrefix:prefix,cleanStoreName:normalizeStoreLifecycleCore,getTherapistDisplayName:display,getTherapistStore:storeOf,safeGetDateStr:dateString,reportingCutoffDate:policy.reportingDate});
       const label = person ? `${display(person)}${storeOf(person) ? ` (${storeOf(person)}店)` : ''}` : '';
-      if (!cancelled) setRows(collectLoginReportReminder({role,matrix,accessibleStores:stores,therapistLabel:label}));
+      if (!cancelled) {
+        const nextRows = collectLoginReportReminder({role,matrix,accessibleStores:stores,therapistLabel:label});
+        if (role === 'therapist') onPersonalStatusChange?.({ sessionKey, yearMonth: ym, status: nextRows.length ? 'incomplete' : 'complete' });
+        if (dismissedKey.current !== sessionKey) setRows(nextRows);
+      }
     };
-    load().catch(e => {console.error('登入提醒讀取失敗',e);if (!cancelled) setError(true);});
+    load().catch(e => {console.error('登入提醒讀取失敗',e);if (!cancelled) { setError(true); if (role === 'therapist') onPersonalStatusChange?.({ sessionKey, yearMonth: getDailyAuditPolicy().todayYearMonth, status: 'error' }); }});
     return () => {cancelled = true;};
-  }, [enabled,role,sessionKey,brandId,getCollectionPath,storesKey,exclusionKey,therapistKey,exclusionsReady]);
+  }, [enabled,role,sessionKey,brandId,getCollectionPath,storesKey,exclusionKey,therapistKey,exclusionsReady,activeView,onPersonalStatusChange]);
   if (!rows.length || error) return null;
   return (
     <div className="fixed inset-0 z-[1200] flex items-center justify-center bg-stone-900/35 px-5 py-6 backdrop-blur-[2px]" role="dialog" aria-modal="true" aria-labelledby="unreported-reminder-title">
