@@ -702,6 +702,7 @@ const MONTHLY_THERAPIST_REPORT_DATA_VIEWS = new Set(["audit"]);
 export default function App() {
   const [user, setUser] = useState(null);
   const [userRole, setUserRole] = useState(null);
+  const [personalReportStatus, setPersonalReportStatus] = useState(null);
   const [currentUser, setCurrentUser] = useState(null);
   const [loading, setLoading] = useState(true);
   const [activeView, setActiveView] = useState("dashboard");
@@ -827,6 +828,10 @@ export default function App() {
       identityRoleId === roleId
     );
   }, [applicationSessionIdentity, currentBrandId, userRole]);
+
+  useEffect(() => {
+    if (!hasVerifiedApplicationSession) setPersonalReportStatus(null);
+  }, [hasVerifiedApplicationSession]);
 
   const getReadMeta = useCallback((label = "") => ({
     label,
@@ -5748,7 +5753,7 @@ export default function App() {
   }, [userRole, currentUser, currentBrandId, currentBrand, activeView]);
 
   const contextValue = useMemo(() => ({
-    user, loading, managers: visibleManagers, managerOrder: visibleManagerOrder, monthlyTargetSummary, monthlyTargetReadState, retryMonthlyTargetSummary, currentLifecycleMasterState, currentDashboardSummary, currentRankingsSummary, currentReportSummaryReady, currentReportSummaryReadyYearMonth, currentReportSummaryReadyBrandId, currentSummaryRecalcFlagState, historicalDetailRefreshState, targets, rawData: visibleRawData, allReports: rawData,
+    user, loading, personalReportStatus, managers: visibleManagers, managerOrder: visibleManagerOrder, monthlyTargetSummary, monthlyTargetReadState, retryMonthlyTargetSummary, currentLifecycleMasterState, currentDashboardSummary, currentRankingsSummary, currentReportSummaryReady, currentReportSummaryReadyYearMonth, currentReportSummaryReadyBrandId, currentSummaryRecalcFlagState, historicalDetailRefreshState, targets, rawData: visibleRawData, allReports: rawData,
     annualAggregatedData, annualDashboardSummaries, annualSummaryStatusMap, annualSummaryLoadState,
     annualMonthlyTargetSummaries, annualTargetSummaryLoadState, annualAggregateLoadState, therapistAnnualAggregatedData, // ★ 年度 trust / target / fallback readiness
     showToast, openConfirm, fmtMoney, fmtNum, inputDate, setInputDate, setTargets, selectedYear, selectedMonth, setSelectedYear, setSelectedMonth, permissions: activeView === "activity-plans" ? activityPageContextPermissions : permissions, permissionContext, activityPermissionDiagnostic, storeAccounts, managerAuth, currentUser, userRole, logActivity, manageTherapistMasterAction, navigateToStore, activeView, appId,
@@ -5764,7 +5769,7 @@ export default function App() {
     canDirectorAccessView,
     activityPlanActionGrants,
     isReadOnlyDirector: userRole === "director" && !canDirectorAccessView("history")
-  }), [user, loading, visibleManagers, visibleManagerOrder, monthlyTargetSummary, monthlyTargetReadState, retryMonthlyTargetSummary, currentLifecycleMasterState, currentDashboardSummary, currentRankingsSummary, currentReportSummaryReady, currentReportSummaryReadyYearMonth, currentReportSummaryReadyBrandId, currentSummaryRecalcFlagState, historicalDetailRefreshState, targets, visibleRawData, rawData, annualAggregatedData, annualDashboardSummaries, annualSummaryStatusMap, annualSummaryLoadState, annualTargetSummaryLoadState, annualAggregateLoadState, therapistAnnualAggregatedData, inputDate, selectedYear, selectedMonth, permissions, activityPageContextPermissions, activityPlanActionGrants, permissionContext, activityPermissionDiagnostic, storeAccounts, managerAuth, currentUser, userRole, logActivity, manageTherapistMasterAction, navigateToStore, activeView, appId, visibleTherapists, visibleTherapistReports, therapistSummaryState, therapistSchedules, therapistTargets, trainerAuth, systemExclusionState, auditExclusions, handleUpdateAuditExclusions, currentBrand, setCurrentBrandId, getCollectionPath, getDocPath, dailyLoginCount, yesterdayLoginCount, securityConfig, featureFlags, therapistModuleEnabled, isOnline, isLowPowerMode, trackTargetEditorRead, currentDeviceTrust, currentSecurityAccountKey, manageDeviceSecurityAction, reviewDeviceApprovalAction, updateTelegramSecurityAlertConfig, manageApplicationAccountAction, manageAdministrativeSettingAction, manageManagerOrganizationAction, manageManagementDelegationAction, updateModulePermissions, manageActivityPlanAction, manageActivityQuantityAction, manageActivityPerformanceAction, manageActivityPersonalAction, manageStoreDailyReportAction, updateProjectionContext, updateStoreSchedule, getProductionHealthSnapshotAction, publishedSystemVersion, publishedSystemRelease, isDeviceSecuritySuperAdmin, openDeviceApprovalPanel, openDailyAudit, deviceApprovalActionSummary, loginDirectory, fetchGlobalData, managers, delegations, activeDelegations, delegationAccess, accessibleStores, officialStores, delegatedStores, refreshDelegations, canAccessStore, canEditStoreReport, getActiveDelegationForStore, directorLevel, directorPermissionProfile, canDirectorAccessView]); // ★ 依賴陣列也要加
+  }), [user, loading, personalReportStatus, visibleManagers, visibleManagerOrder, monthlyTargetSummary, monthlyTargetReadState, retryMonthlyTargetSummary, currentLifecycleMasterState, currentDashboardSummary, currentRankingsSummary, currentReportSummaryReady, currentReportSummaryReadyYearMonth, currentReportSummaryReadyBrandId, currentSummaryRecalcFlagState, historicalDetailRefreshState, targets, visibleRawData, rawData, annualAggregatedData, annualDashboardSummaries, annualSummaryStatusMap, annualSummaryLoadState, annualTargetSummaryLoadState, annualAggregateLoadState, therapistAnnualAggregatedData, inputDate, selectedYear, selectedMonth, permissions, activityPageContextPermissions, activityPlanActionGrants, permissionContext, activityPermissionDiagnostic, storeAccounts, managerAuth, currentUser, userRole, logActivity, manageTherapistMasterAction, navigateToStore, activeView, appId, visibleTherapists, visibleTherapistReports, therapistSummaryState, therapistSchedules, therapistTargets, trainerAuth, systemExclusionState, auditExclusions, handleUpdateAuditExclusions, currentBrand, setCurrentBrandId, getCollectionPath, getDocPath, dailyLoginCount, yesterdayLoginCount, securityConfig, featureFlags, therapistModuleEnabled, isOnline, isLowPowerMode, trackTargetEditorRead, currentDeviceTrust, currentSecurityAccountKey, manageDeviceSecurityAction, reviewDeviceApprovalAction, updateTelegramSecurityAlertConfig, manageApplicationAccountAction, manageAdministrativeSettingAction, manageManagerOrganizationAction, manageManagementDelegationAction, updateModulePermissions, manageActivityPlanAction, manageActivityQuantityAction, manageActivityPerformanceAction, manageActivityPersonalAction, manageStoreDailyReportAction, updateProjectionContext, updateStoreSchedule, getProductionHealthSnapshotAction, publishedSystemVersion, publishedSystemRelease, isDeviceSecuritySuperAdmin, openDeviceApprovalPanel, openDailyAudit, deviceApprovalActionSummary, loginDirectory, fetchGlobalData, managers, delegations, activeDelegations, delegationAccess, accessibleStores, officialStores, delegatedStores, refreshDelegations, canAccessStore, canEditStoreReport, getActiveDelegationForStore, directorLevel, directorPermissionProfile, canDirectorAccessView]); // ★ 依賴陣列也要加
   
   const memoizedViews = useMemo(() => {
     return (
@@ -6092,7 +6097,7 @@ if (isUpdating) {
   return (
     <AppContext.Provider value={contextValue}>
       {isLocalEmulatorMode && <div className="fixed bottom-2 right-2 z-[1500] rounded-full bg-indigo-700 px-3 py-1 text-xs font-bold text-white shadow">隔離測試資料</div>}
-      <LoginReportReminder enabled={hasVerifiedApplicationSession} role={userRole} user={currentUser} brandId={currentBrandId} getCollectionPath={getCollectionPath} accessibleStores={accessibleStores} exclusionsReady={systemExclusionState.ready && systemExclusionState.brandId === currentBrandId} exclusions={auditExclusions} therapists={therapists} onGo={() => handleProtectedSetActiveView("input")} />
+      <LoginReportReminder enabled={hasVerifiedApplicationSession} role={userRole} user={currentUser} brandId={currentBrandId} getCollectionPath={getCollectionPath} accessibleStores={accessibleStores} exclusionsReady={systemExclusionState.ready && systemExclusionState.brandId === currentBrandId} exclusions={auditExclusions} therapists={therapists} activeView={userRole === "therapist" ? activeView : ""} onPersonalStatusChange={setPersonalReportStatus} onGo={() => handleProtectedSetActiveView("input")} />
       {!isOnline && (
         <div className="fixed top-0 left-0 right-0 bg-rose-500 text-white z-[999999] py-2 px-4 flex items-center justify-center gap-2 shadow-md animate-in slide-in-from-top-full duration-300">
           <WifiOff size={18} className="animate-pulse" />
