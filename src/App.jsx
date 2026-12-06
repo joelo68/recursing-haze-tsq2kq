@@ -1,3 +1,4 @@
+import { clearAppUpdateCaches, updateTargetKey } from "./utils/appUpdateCleanup.js";
 import LoginReportReminder from "./components/LoginReportReminder.jsx";
 import { resolveLoginDirectorySummaryStatus } from "./utils/loginOrganizationReadiness.js";
 import { listenToTargetSummary } from "./utils/targetSummaryListener.js";
@@ -791,6 +792,9 @@ export default function App() {
   });
 
   const [isUpdating, setIsUpdating] = useState(false);
+  const [updateFailed, setUpdateFailed] = useState(false);
+  const updateInFlightRef = useRef(false);
+  const pendingUpdateMarkerRef = useRef(null);
   const [publishedSystemVersion, setPublishedSystemVersion] = useState("");
   const [publishedSystemRelease, setPublishedSystemRelease] = useState({
     version: "",
@@ -2520,6 +2524,8 @@ export default function App() {
     };
 
     const checkAndExecuteUpdate = async (marker) => {
+      if (updateInFlightRef.current) { pendingUpdateMarkerRef.current = marker; return; }
+      updateInFlightRef.current = true;
       const remoteVersion = String(marker?.version || "").trim();
       const remoteEntryAsset = String(marker?.entryAsset || "").trim().replace(/^\/+/, "");
       const loadedEntryAsset = getLoadedEntryAsset();
@@ -2546,38 +2552,38 @@ export default function App() {
         }
       }
 
+      if (pendingUpdateMarkerRef.current) {
+        const latest = pendingUpdateMarkerRef.current;
+        pendingUpdateMarkerRef.current = null;
+        updateInFlightRef.current = false;
+        void checkAndExecuteUpdate(latest);
+        return;
+      }
+
       if (versionRequiresUpdate || releaseRequiresUpdate) {
-        // ★ 防爆鎖：利用 sessionStorage 紀錄重整次數
-        const updateAttempts = parseInt(sessionStorage.getItem('cyj_update_attempts') || '0');
-
-        if (updateAttempts >= 3) {
-            setIsUpdating(true);
-            console.error("快取清除失敗，請手動強制重新整理網頁");
-            return;
+        const target = updateTargetKey(marker);
+        if (sessionStorage.getItem('cyj_update_target') !== target) {
+          sessionStorage.setItem('cyj_update_target', target);
+          sessionStorage.removeItem('cyj_update_attempts');
         }
-
-        sessionStorage.setItem('cyj_update_attempts', (updateAttempts + 1).toString());
+        const attempts = Number.parseInt(sessionStorage.getItem('cyj_update_attempts') || '0', 10) || 0;
         setIsUpdating(true);
-
-        localStorage.removeItem("cyj_input_draft");
-        localStorage.removeItem("cyj_input_draft_v2");
-        localStorage.removeItem("cyj_input_draft_v3");
-        localStorage.removeItem("cyj_therapist_draft");
-        localStorage.removeItem("cyj_therapist_draft_v2");
-
-        if ('serviceWorker' in navigator) {
-          navigator.serviceWorker.getRegistrations().then((registrations) => {
-            for (let registration of registrations) registration.unregister();
-          }).catch(err => console.warn('SW unregister error', err));
+        if (attempts >= 3) { setUpdateFailed(true); return; }
+        try {
+          await clearAppUpdateCaches();
+          // Count actual navigation attempts, not overlapping checks or cleanup failures.
+          sessionStorage.setItem('cyj_update_attempts', String(attempts + 1));
+          const url = new URL(window.location.href);
+          url.searchParams.set('v', String(Date.now()));
+          window.location.replace(url.href);
+        } catch (error) {
+          console.warn('Update cleanup failed', error);
+          setUpdateFailed(true);
         }
-
-        setTimeout(() => {
-          const currentUrl = window.location.href.split('?')[0];
-          const newUrl = `${currentUrl}?v=${new Date().getTime()}`;
-          window.location.replace(newUrl);
-        }, 3000);
       } else {
         sessionStorage.removeItem('cyj_update_attempts');
+        sessionStorage.removeItem('cyj_update_target');
+        updateInFlightRef.current = false;
       }
     };
 
@@ -5852,20 +5858,19 @@ export default function App() {
   
 if (isUpdating) {
     const updateAttempts = parseInt(sessionStorage.getItem('cyj_update_attempts') || '0');
-    const hasUpdateFailed = updateAttempts >= 3;
-    const handleManualHardRefresh = () => {
+    const hasUpdateFailed = updateFailed;
+    const handleManualHardRefresh = async () => {
       try {
+        await clearAppUpdateCaches();
         sessionStorage.removeItem('cyj_update_attempts');
-        if ('serviceWorker' in navigator) {
-          navigator.serviceWorker.getRegistrations?.().then((registrations) => {
-            registrations.forEach((registration) => registration.unregister());
-          });
-        }
+        sessionStorage.removeItem('cyj_update_target');
+        const url = new URL(window.location.href);
+        url.searchParams.set('v', String(Date.now()));
+        window.location.replace(url.href);
       } catch (error) {
         console.warn('manual refresh cleanup failed', error);
+        setUpdateFailed(true);
       }
-      const currentUrl = window.location.href.split('?')[0];
-      window.location.replace(`${currentUrl}?v=${new Date().getTime()}`);
     };
 
     return (
