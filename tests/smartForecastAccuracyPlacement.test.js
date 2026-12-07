@@ -98,7 +98,7 @@ test("智慧推估準確度主要文案維持一般管理者可理解語言", ()
   assert.match(panel, /已累積觀察時間點/);
   assert.match(panel, /查看歷史表現/);
   assert.match(panel, /各日期比較/);
-  assert.match(panel, /目前正式模式/);
+  assert.match(panel, /品牌推估設定/);
   assert.match(panel, /智慧學習階段/);
   assert.match(panel, /下一個自然驗證/);
   assert.match(panel, /目前可以做/);

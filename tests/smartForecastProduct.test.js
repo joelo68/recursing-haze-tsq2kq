@@ -179,7 +179,7 @@ test("Smart Forecast exposes VIP as a business event type without changing Proje
 
   assert.match(view, /id:\s*"vip",\s*label:\s*"VIP實體活動"/);
   assert.match(backend, /"vip"/);
-  assert.match(view, /目前正式推估維持不變/);
+  assert.match(view, /目前設定：智慧校正推估/);
 });
 
 test("Smart Forecast month cache is brand-scoped and cannot leak context across brands", () => {
