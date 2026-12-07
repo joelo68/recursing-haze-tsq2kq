@@ -730,7 +730,7 @@ const SmartForecastAccuracyPanel = ({
               <div>
                 <p className="text-sm font-extrabold text-stone-700">歷史表現</p>
                 <p className="mt-0.5 text-xs font-bold text-stone-400">
-                  選擇已結束的月份區間；只有資料完整的月份會納入比較。
+                  選擇已結束的月份區間；僅顯示已安全保存且資料完整的月份。過去未保存的回測資料不會顯示。
                 </p>
               </div>
               <div className="flex items-center gap-2">

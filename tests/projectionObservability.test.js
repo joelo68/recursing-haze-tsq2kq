@@ -4,12 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import {
-  PROJECTION_ACCURACY_HISTORICAL_EVIDENCE,
-} from "../src/data/projectionAccuracyHistoricalEvidence.js";
-import {
-  PROJECTION_ACCURACY_HISTORICAL_CURRENT_AUTHORITY_EVIDENCE,
-} from "../src/data/projectionAccuracyHistoricalCurrentAuthorityEvidence.js";
+import { syntheticHistory } from "./fixtures/forecastSyntheticHistory.js";
 
 import {
   PROJECTION_ACCURACY_METHOD_LABELS,
@@ -117,7 +112,7 @@ test("Smart Forecast Control Center waits for 10/07 without backfilling 10/05", 
 
   assert.equal(state.stage, "waiting_activation");
   assert.equal(state.nextCheckpoint.date, "2026-10-07");
-  assert.equal(state.candidate.historicalMonthCount, 5);
+  assert.equal(state.candidate.historicalMonthCount, 0);
   assert.equal(state.candidate.expectedCheckpointCount, 5);
   assert.equal(state.candidate.completedCheckpointCount, 0);
   assert.equal(state.timeline.find((row) => row.day === 5)?.status, "not_applicable");
@@ -510,161 +505,14 @@ test("B2C.1 single-month read stays one point read and rolling history uses year
   assert.doesNotMatch(source, /Score Revision|Score Semantic|V2 eligible/);
 });
 
-test("B2C.1 month-level historical evidence supports selectable ranges and rolling live months", () => {
-  assert.equal(getProjectionAccuracyDisplayPct(11.0574), 88.9426);
-  assert.equal(describeProjectionBias(-7.703), "平均偏低 7.70%");
-  assert.equal(describeProjectionBias(2.2582), "平均偏高 2.26%");
-  assert.equal(PROJECTION_ACCURACY_METHOD_LABELS.effective, "目前使用的推估方式");
-  assert.equal(PROJECTION_HISTORICAL_METHOD_LABELS.effective, "智慧校正推估");
-
-  // Keep the original B2A0 2026-05~08 aggregate as a stable golden reference.
-  const cyjB2A0 = buildProjectionHistoricalAccuracyComparison({
-    brandId: "cyj",
-    startMonth: "2026-05",
-    endMonth: "2026-08",
-  });
-  assert.deepEqual(cyjB2A0.targetMonths, ["2026-05", "2026-06", "2026-07", "2026-08"]);
-  assert.equal(cyjB2A0.trustedMonthCount, 4);
-  assert.equal(cyjB2A0.metrics.cash.overall.methods.effective.accuracyPct, 88.9426);
-  assert.deepEqual(cyjB2A0.metrics.cash.overall.bestMethods, ["effective"]);
-  assert.deepEqual(
-    cyjB2A0.metrics.cash.checkpoints.find((row) => row.day === 25)?.bestMethods,
-    ["currentPace"]
-  );
-
-  const cyjMayJune = buildProjectionHistoricalAccuracyComparison({
-    brandId: "cyj",
-    startMonth: "2026-05",
-    endMonth: "2026-06",
-  });
-  assert.deepEqual(cyjMayJune.targetMonths, ["2026-05", "2026-06"]);
-  assert.equal(cyjMayJune.trustedMonthCount, 2);
-  assert.equal(cyjMayJune.metrics.cash.overall.methods.effective.count, 12);
-  assert.equal(cyjMayJune.metrics.cash.overall.methods.effective.accuracyPct, 91.3651);
-  assert.notEqual(
-    cyjMayJune.metrics.cash.overall.methods.effective.accuracyPct,
-    cyjB2A0.metrics.cash.overall.methods.effective.accuracyPct
-  );
-
-  // 2026-09 is a separately-provenanced current-authority historical backtest.
-  const cyjLatest = buildProjectionHistoricalAccuracyComparison({ brandId: "cyj" });
-  assert.deepEqual(cyjLatest.targetMonths, ["2026-06", "2026-07", "2026-08", "2026-09"]);
-  assert.equal(cyjLatest.trustedMonthCount, 4);
-  assert.equal(cyjLatest.historicalBacktestMonthCount, 4);
-  assert.equal(cyjLatest.currentAuthorityBacktestMonthCount, 1);
-  assert.equal(cyjLatest.metrics.cash.overall.methods.effective.count, 24);
-
-  const cyjJulySeptember = buildProjectionHistoricalAccuracyComparison({
-    brandId: "cyj",
-    startMonth: "2026-07",
-    endMonth: "2026-09",
-  });
-  assert.deepEqual(cyjJulySeptember.targetMonths, ["2026-07", "2026-08", "2026-09"]);
-  assert.equal(cyjJulySeptember.trustedMonthCount, 3);
-  assert.equal(cyjJulySeptember.currentAuthorityBacktestMonthCount, 1);
-  assert.equal(cyjJulySeptember.metrics.cash.overall.methods.effective.count, 18);
-
-  const seedOctober = structuredClone(PROJECTION_ACCURACY_HISTORICAL_EVIDENCE.brands.cyj.months["2026-08"]);
-  seedOctober.yearMonth = "2026-10";
-  seedOctober.evidenceType = "live_checkpoint";
-  seedOctober.scoreSemanticVersion = "projection-accuracy-score-v1";
-  seedOctober.scoreRevision = 1;
-  seedOctober.inputSignature = "live-october-signature";
-  Object.values(seedOctober.checkpoints).forEach((checkpoint) => {
-    checkpoint.cutoffDate = `2026-10-${String(checkpoint.cutoffDay).padStart(2, "0")}`;
-  });
-  const rolling = buildProjectionHistoricalAccuracyComparison({
-    brandId: "cyj",
-    liveHistoryDocuments: [{
-      schemaVersion: "projection-accuracy-history-v1",
-      comparisonMode: "v2_vs_v1_vs_pace",
-      statisticsVersion: "normalized-wape-components-v1",
-      brandId: "cyj",
-      year: "2026",
-      months: { "2026-10": seedOctober },
-    }],
-  });
-  assert.deepEqual(rolling.targetMonths, ["2026-07", "2026-08", "2026-09", "2026-10"]);
-  assert.equal(rolling.liveMonthCount, 1);
-  assert.equal(rolling.historicalBacktestMonthCount, 3);
-  assert.equal(rolling.currentAuthorityBacktestMonthCount, 1);
-
-  const anniuB2A0 = buildProjectionHistoricalAccuracyComparison({
-    brandId: "anniu",
-    startMonth: "2026-05",
-    endMonth: "2026-08",
-  });
-  assert.equal(anniuB2A0.available, true);
-  assert.equal(anniuB2A0.metrics.accrual.overall.methods.effective.accuracyPct, 91.563);
-
-  const anniuJulySeptember = buildProjectionHistoricalAccuracyComparison({
-    brandId: "anniu",
-    startMonth: "2026-07",
-    endMonth: "2026-09",
-  });
-  assert.deepEqual(anniuJulySeptember.targetMonths, ["2026-07", "2026-08", "2026-09"]);
-  assert.equal(anniuJulySeptember.currentAuthorityBacktestMonthCount, 1);
-
-  const yibo = buildProjectionHistoricalAccuracyComparison({ brandId: "yibo" });
-  assert.equal(yibo.available, false);
-  assert.match(yibo.statusDetail, /不同口徑資料補值/);
-
-  assert.deepEqual(
-    getProjectionHistoryYearsForRange({ startMonth: "2026-05", endMonth: "2027-02" }),
-    ["2026", "2027"]
-  );
-  assert.deepEqual(
-    getProjectionHistoryYearsForRange({ startMonth: "2027-02", endMonth: "2026-05" }),
-    []
-  );
-});
-
-test("B2C.1 historical backtest stays immutable and separate from rolling Firestore evidence", () => {
-  const evidenceSource = read("src/data/projectionAccuracyHistoricalEvidence.js");
-  const supplementalSource = read("src/data/projectionAccuracyHistoricalCurrentAuthorityEvidence.js");
-  const uiSource = read("src/components/SmartForecastAccuracyPanel.jsx");
-
-  assert.equal(Object.isFrozen(PROJECTION_ACCURACY_HISTORICAL_EVIDENCE), true);
-  assert.equal(
-    Object.isFrozen(PROJECTION_ACCURACY_HISTORICAL_EVIDENCE.brands.cyj.months["2026-05"].checkpoints.day05.cash),
-    true
-  );
-  assert.match(evidenceSource, /projection-accuracy-historical-evidence-v2/);
-  assert.match(evidenceSource, /historical_backtest/);
-  assert.match(evidenceSource, /normalized-wape-components-v1/);
-  assert.match(evidenceSource, /actualWeight/);
-  assert.doesNotMatch(evidenceSource, /33377364|37544307|32196527|30397230/);
-  assert.match(evidenceSource, /01fd6c14e4029783be362d764087e1979a93f69d793aa5e3e6e02723e3fc4da6/);
-  assert.doesNotMatch(evidenceSource, /getDoc\(|getDocs\(|onSnapshot\(|setDoc\(|addDoc\(|updateDoc\(|writeBatch\(|setInterval\(/);
-
-  assert.equal(Object.isFrozen(PROJECTION_ACCURACY_HISTORICAL_CURRENT_AUTHORITY_EVIDENCE), true);
-  assert.deepEqual(
-    PROJECTION_ACCURACY_HISTORICAL_CURRENT_AUTHORITY_EVIDENCE.targetMonths,
-    ["2026-09"]
-  );
-  assert.equal(
-    PROJECTION_ACCURACY_HISTORICAL_CURRENT_AUTHORITY_EVIDENCE.auditCost.estimatedBilledReads,
-    5960
-  );
-  assert.equal(
-    PROJECTION_ACCURACY_HISTORICAL_CURRENT_AUTHORITY_EVIDENCE.brands.cyj.months["2026-09"].evidenceType,
-    "historical_backtest_current_authority"
-  );
-  assert.equal(
-    PROJECTION_ACCURACY_HISTORICAL_CURRENT_AUTHORITY_EVIDENCE.brands.anniu.months["2026-09"].evidenceType,
-    "historical_backtest_current_authority"
-  );
-  assert.match(supplementalSource, /projection-accuracy-historical-current-authority-evidence-v1/);
-  assert.match(supplementalSource, /historical_backtest_current_authority/);
-  assert.match(supplementalSource, /040e998f5b27a3b3e53958a3e94851c48f4e271f/);
-  assert.match(supplementalSource, /"strictParityMismatchCount": 82/);
-  assert.match(supplementalSource, /"structuralMismatch": false/);
-  assert.doesNotMatch(supplementalSource, /38379497|38443389|33377364|37544307|32196527|30397230/);
-  assert.doesNotMatch(supplementalSource, /getDoc\(|getDocs\(|onSnapshot\(|setDoc\(|addDoc\(|updateDoc\(|writeBatch\(|setInterval\(/);
-
-  assert.match(uiSource, /const liveHistoryDocuments = useMemo/);
-  assert.match(uiSource, /歷史回看資料與正式累積資料會分開保存/);
-  assert.match(uiSource, /不會補寫成過去的單月追蹤紀錄/);
+test("history comparison uses only available synthetic saved months", () => {
+  const history=syntheticHistory(["2026-08","2026-09"]);
+  const result=buildProjectionHistoricalAccuracyComparison({brandId:"cyj",startMonth:"2026-08",endMonth:"2026-11",liveHistoryDocuments:[history]});
+  assert.deepEqual(result.targetMonths,["2026-08","2026-09"]);
+  assert.equal(result.metrics.cash.overall.methods.effective.accuracyPct,95);
+  assert.equal(result.metrics.accrual.overall.methods.effective.accuracyPct,95);
+  const absent=buildProjectionHistoricalAccuracyComparison({brandId:"cyj",startMonth:"2026-08",endMonth:"2026-11"});
+  assert.equal(absent.available,false);
 });
 
 test("B2B Accuracy contracts stay aligned with B2A writer and brand-scoped frontend-read-only Rules", () => {

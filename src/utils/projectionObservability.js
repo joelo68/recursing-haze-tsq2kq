@@ -8,12 +8,6 @@ import {
   PROJECTION_V2_BRANDS,
   getExpectedProjectionSourceMonths,
 } from "./projectionModelConsumer.js";
-import {
-  PROJECTION_ACCURACY_HISTORICAL_EVIDENCE,
-} from "../data/projectionAccuracyHistoricalEvidence.js";
-import {
-  PROJECTION_ACCURACY_HISTORICAL_CURRENT_AUTHORITY_EVIDENCE,
-} from "../data/projectionAccuracyHistoricalCurrentAuthorityEvidence.js";
 
 export const PROJECTION_ACCURACY_SCHEMA_VERSION = "projection-accuracy-v1";
 export const PROJECTION_ACCURACY_CHECKPOINT_SEMANTIC_VERSION = "projection-accuracy-checkpoint-v1";
@@ -814,8 +808,8 @@ export const getProjectionHistoryYearsForRange = ({
 
 export const buildProjectionHistoricalAccuracyComparison = ({
   brandId = "",
-  evidence = PROJECTION_ACCURACY_HISTORICAL_EVIDENCE,
-  supplementalEvidence = PROJECTION_ACCURACY_HISTORICAL_CURRENT_AUTHORITY_EVIDENCE,
+  evidence = null,
+  supplementalEvidence = null,
   liveHistoryDocuments = [],
   startMonth = "",
   endMonth = "",
