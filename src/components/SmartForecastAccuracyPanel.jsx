@@ -1,6 +1,6 @@
 // src/components/SmartForecastAccuracyPanel.jsx
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { doc, getDoc } from "firebase/firestore";
+import { doc, getDoc, getDocFromServer } from "firebase/firestore";
 import {
   Activity,
   AlertTriangle,
@@ -19,9 +19,12 @@ import SmartMonthPicker from "./SmartMonthPicker";
 import { PROJECTION_V2_BRANDS } from "../utils/projectionModelConsumer.js";
 import {
   PROJECTION_HISTORICAL_METHOD_LABELS,
+  SMART_FORECAST_ACCRUAL_CANDIDATE,
   buildProjectionAccuracyObservabilitySnapshot,
   buildProjectionHistoricalAccuracyComparison,
   buildSmartForecastControlCenterSnapshot,
+  evaluateNaturalForecastMonths,
+  evaluateSavedForecastPerformance,
   getProjectionAccuracyDisplayPct,
   getProjectionHistoryYearsForRange,
   getTaipeiProjectionYearMonth,
@@ -64,11 +67,14 @@ const SmartForecastAccuracyPanel = ({
   onSelectCurrentMonth,
 }) => {
   const [accuracyState, setAccuracyState] = useState(emptyAccuracyState);
+  const [observationState, setObservationState] = useState({ status: "idle", result: null });
+  const observationRequestSeq = useRef(0);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [historyMode, setHistoryMode] = useState("latest4");
   const [historyStartMonth, setHistoryStartMonth] = useState("");
   const [historyEndMonth, setHistoryEndMonth] = useState("");
   const [historyMetric, setHistoryMetric] = useState("cash");
+  const [appliedHistoryRange, setAppliedHistoryRange] = useState(null);
   const [historyDetailsOpen, setHistoryDetailsOpen] = useState(false);
   const [historyDocuments, setHistoryDocuments] = useState({});
   const [historyState, setHistoryState] = useState(emptyHistoryState);
@@ -148,8 +154,11 @@ const SmartForecastAccuracyPanel = ({
 
   useEffect(() => {
     historyRequestSeq.current += 1;
+    observationRequestSeq.current += 1;
+    setObservationState({ status: "idle", result: null });
     historyCacheRef.current = new Map();
     setHistoryDocuments({});
+    setAppliedHistoryRange(null);
     setHistoryState(emptyHistoryState());
     setHistoryOpen(false);
     setHistoryDetailsOpen(false);
@@ -186,9 +195,9 @@ const SmartForecastAccuracyPanel = ({
   const history = useMemo(() => buildProjectionHistoricalAccuracyComparison({
     brandId,
     liveHistoryDocuments,
-    startMonth: historyRange.startMonth,
-    endMonth: historyRange.endMonth,
-  }), [brandId, historyRange.endMonth, historyRange.startMonth, liveHistoryDocuments]);
+    startMonth: (appliedHistoryRange || historyRange).startMonth,
+    endMonth: (appliedHistoryRange || historyRange).endMonth,
+  }), [brandId, appliedHistoryRange, historyRange.endMonth, historyRange.startMonth, liveHistoryDocuments]);
 
   const loadHistory = useCallback(async ({ force = false } = {}) => {
     if (!canUseRollingHistory || typeof getCollectionPath !== "function") return;
@@ -241,6 +250,7 @@ const SmartForecastAccuracyPanel = ({
     if (requestSeq !== historyRequestSeq.current) return;
 
     setHistoryDocuments(nextDocuments);
+    if (!errors.length) setAppliedHistoryRange({ ...historyRange });
     setHistoryState((prev) => ({
       status: errors.length ? "error" : "ready",
       loadedYears: [...new Set([
@@ -255,8 +265,7 @@ const SmartForecastAccuracyPanel = ({
     canUseRollingHistory,
     getCollectionPath,
     historyDocuments,
-    historyRange.endMonth,
-    historyRange.startMonth,
+    historyRange,
   ]);
 
   const openHistory = async () => {
@@ -279,6 +288,24 @@ const SmartForecastAccuracyPanel = ({
     setHistoryOpen(true);
     if (canUseRollingHistory && historyState.status === "idle") {
       await loadHistory({ force: false });
+    }
+  };
+
+  const checkObservationProgress = async () => {
+    const seq = ++observationRequestSeq.current;
+    setObservationState({ status: "loading", result: null });
+    try {
+      const months = Array.from({ length: 6 }, (_, i) => shiftYearMonth(currentYearMonth, -1 - i));
+      const snapshots = await Promise.all(months.map((month) => `${month}-25` < SMART_FORECAST_ACCRUAL_CANDIDATE.activationDate
+        ? Promise.resolve(null)
+        : getDocFromServer(doc(getCollectionPath("projection_accuracy"), month))));
+      if (seq !== observationRequestSeq.current) return;
+      const savedMonths = months.map((yearMonth, index) => ({ yearMonth, accuracy: snapshots[index]?.exists() ? snapshots[index].data() : null }));
+      const result = evaluateNaturalForecastMonths({ brandId, currentYearMonth, months: savedMonths });
+      result.performance = evaluateSavedForecastPerformance({ brandId, currentYearMonth, months: savedMonths });
+      setObservationState({ status: "ready", result });
+    } catch {
+      if (seq === observationRequestSeq.current) setObservationState({ status: "error", result: null });
     }
   };
 
@@ -386,7 +413,7 @@ const SmartForecastAccuracyPanel = ({
         <div className="mt-4 space-y-4">
           <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
             <div className="rounded-2xl border border-stone-100 bg-[#FFFDF9] p-4">
-              <p className="text-xs font-bold text-stone-400">目前正式模式</p>
+              <p className="text-xs font-bold text-stone-400">品牌推估設定</p>
               <div className="mt-2 flex items-center gap-2">
                 <ShieldCheck size={18} className="text-emerald-500" />
                 <p className="font-extrabold text-stone-800">{controlState.formalMode.label}</p>
@@ -403,6 +430,7 @@ const SmartForecastAccuracyPanel = ({
               </span>
               <p className="mt-2 text-xs font-bold leading-5 text-stone-500">
                 {controlState.stageDetail}
+                {controlState.candidate.eligible && <span className="mt-2 block">至少累積 3 個完整自然觀察月後可進入人工評估；觀察不會自動開啟切換功能。</span>}
               </p>
             </div>
 
@@ -480,6 +508,58 @@ const SmartForecastAccuracyPanel = ({
               <Sparkles size={17} className="text-amber-500" />
               <p className="text-sm font-extrabold text-stone-700">目前可以做</p>
             </div>
+            {controlState.candidate.eligible && (
+              <div className="mt-3 rounded-xl border border-amber-100 bg-white p-3 text-xs font-bold leading-5 text-stone-600">
+                <p>人工評估：至少 3 個完整自然觀察月；自動模式評估：至少 6 個。達標後仍須比較準確度並確認安全，功能不會自動開啟。</p>
+                <p className="mt-1 text-stone-400">每月須有 5、7、10、15、20、25 日的新模式紀錄及可比較的月底結果。這是新模式的自然觀察；下方歷史表現可用回測評估現有方式，但不計入新模式觀察月數。</p>
+                <button type="button" onClick={checkObservationProgress} disabled={observationState.status === "loading"} className="mt-2 rounded-lg border border-amber-200 px-3 py-2 text-amber-700 disabled:opacity-50">
+                  {observationState.status === "loading" ? "正在檢查…" : "檢查最近六個月的觀察進度"}
+                </button>
+                {observationState.status === "error" && <p className="mt-2 text-rose-600" role="alert">讀取失敗，無法確認進度，請稍後重試。</p>}
+                {observationState.status === "ready" && observationState.result?.available && <div className="mt-2" role="status">
+                  <p>最近六個已結束月份：六個觀察日均可比較 {observationState.result.completeCount} 個；距人工評估至少還需 {Math.max(0, 3 - observationState.result.completeCount)} 個，距自動模式評估至少還需 {Math.max(0, 6 - observationState.result.completeCount)} 個。</p>
+                  <p className="mt-1 text-stone-400">此結果只計算最近六個已結束月份，需持續累積；若觀察日資料無法比較，該月份尚不計入。</p>
+                  <div className="mt-4 space-y-3 border-t border-stone-100 pt-4">
+                    <div>
+                      <p className="text-sm font-extrabold text-stone-700">每月推估表現</p>
+                      <p className="mt-1 text-xs font-medium leading-5 text-stone-500">與月底實際業績相比，誤差越小代表越接近。這是過去的表現，僅供參考。</p>
+                    </div>
+                    {observationState.result.performance.filter((row) => row.available).map((row) => {
+                      const detail = observationState.result.months.find((item) => item.yearMonth === row.yearMonth);
+                      const [year, month] = row.yearMonth.split("-");
+                      return <div key={row.yearMonth} className="rounded-2xl border border-stone-100 bg-[#FFFCF8] p-4">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <p className="text-sm font-extrabold text-stone-700">{year} 年 {Number(month)} 月</p>
+                          <span className="rounded-full bg-amber-50 px-3 py-1 text-[11px] font-bold text-amber-700">權責比較 {row.comparison.count} 日</span>
+                        </div>
+                        <p className="mt-3 text-xs font-bold text-stone-500">權責業績・平均誤差</p>
+                        <div className="mt-2 grid grid-cols-2 gap-2">
+                          <div className="rounded-xl bg-white px-3 py-3"><p className="font-medium text-stone-500">目前方式</p><p className="mt-1 text-lg font-extrabold text-stone-700">{formatPct(row.comparison.currentMeanErrorPct)}</p></div>
+                          <div className="rounded-xl bg-white px-3 py-3"><p className="font-medium text-stone-500">觀察中的新方式</p><p className="mt-1 text-lg font-extrabold text-emerald-700">{formatPct(row.comparison.candidateMeanErrorPct)}</p></div>
+                        </div>
+                        <p className="mt-3 font-medium leading-5 text-stone-500">以上使用相同日期的資料比較；其中 {row.comparison.completeCount} 日在當時已完整回報。</p>
+                        <details className="mt-3 border-t border-stone-100 pt-3">
+                          <summary className="cursor-pointer font-bold text-amber-700">查看回報與比較明細</summary>
+                          <div className="mt-3 space-y-2 font-medium leading-5 text-stone-600">
+                            <p>實際使用：現金 {row.usage.cashCount} 日，平均誤差 {formatPct(row.usage.cashMeanErrorPct)}；權責 {row.usage.accrualCount} 日，平均誤差 {formatPct(row.usage.accrualMeanErrorPct)}。</p>
+                            <p>當時完整回報的 {row.comparison.completeCount} 日：目前方式 {formatPct(row.comparison.completeCurrentMeanErrorPct)}；新方式 {formatPct(row.comparison.completeCandidateMeanErrorPct)}。</p>
+                            <ul className="space-y-1">{row.days.map((day) => <li key={day.day}>{day.day} 日：{!day.present ? "沒有當時觀察紀錄" : `${day.qualityLabel}；${day.metrics.accrual.valid ? "權責可比較" : "權責無法比較"}；${day.candidateValid ? "新方式可比較" : "新方式無法比較"}`}</li>)}</ul>
+                            {detail && <p>觀察進度：{detail.reason}。{detail.historicalDetail ? `既有方式：${detail.historicalDetail}。` : ""}</p>}
+                            {detail?.details?.some((item) => !item.complete) && <ul className="space-y-1">{detail.details.filter((item) => !item.complete).map((item) => <li key={item.day}>{item.day} 日：{item.reason}</li>)}</ul>}
+                          </div>
+                        </details>
+                      </div>;
+                    })}
+                    {!observationState.result.performance.some((row) => row.available) && <p className="rounded-xl bg-stone-50 p-3 font-medium text-stone-500">目前沒有可比較的月份資料。</p>}
+                    <details className="border-t border-stone-100 pt-3">
+                      <summary className="cursor-pointer font-bold text-stone-500">查看其他月份狀態</summary>
+                      <ul className="mt-2 space-y-1 font-medium text-stone-500">{observationState.result.months.filter((row) => !observationState.result.performance.some((item) => item.yearMonth === row.yearMonth && item.available)).map((row) => <li key={row.yearMonth}>{row.yearMonth}：{row.reason}</li>)}</ul>
+                    </details>
+                    <p className="font-medium text-stone-400">比較不會自動切換推估方式；回報完整度與歷史回測會分開參考。</p>
+                  </div>
+                </div>}
+              </div>
+            )}
             <div className="mt-3 grid grid-cols-1 gap-2 md:grid-cols-2">
               <button
                 type="button"
@@ -650,7 +730,7 @@ const SmartForecastAccuracyPanel = ({
               <div>
                 <p className="text-sm font-extrabold text-stone-700">歷史表現</p>
                 <p className="mt-0.5 text-xs font-bold text-stone-400">
-                  需要時再查看最近完整月份或自行選擇比較期間。
+                  選擇已結束的月份區間；只有資料完整的月份會納入比較。
                 </p>
               </div>
               <div className="flex items-center gap-2">
@@ -683,7 +763,7 @@ const SmartForecastAccuracyPanel = ({
                       }}
                       className="h-10 w-full rounded-xl border border-stone-200 bg-white px-3 text-sm font-bold text-stone-700 outline-none"
                     >
-                      <option value="latest4">最近 4 個完整月份</option>
+                      <option value="latest4">最近 4 個已結束月份</option>
                       <option value="custom">自行選擇月份</option>
                     </select>
                   </label>
@@ -736,6 +816,21 @@ const SmartForecastAccuracyPanel = ({
                   </p>
                 )}
 
+                {historyState.status === "ready" && (
+                  <p className="text-xs font-bold leading-6 text-stone-500">
+                    選擇期間：{(appliedHistoryRange || historyRange).startMonth} ～ {(appliedHistoryRange || historyRange).endMonth}；
+                    實際納入 {history.trustedMonthCount} 個月{history.targetMonths.length ? `（${history.targetMonths.join("、")}）` : ""}。
+                    資料尚未完整或不符合比較條件的月份不會納入；變更條件後請按「套用」。
+                  </p>
+                )}
+
+                {historyState.status === "ready" && appliedHistoryRange && (
+                  <div className="rounded-xl bg-stone-50 px-3 py-2 text-xs font-bold leading-6 text-stone-600">
+                    <p>歷史表現比較既有的三種推估方式；歷史回測可以用來參考，但不等同新模式上線後的自然觀察。</p>
+                    {Array.from({ length: Math.min(24, Math.max(0, (Number(appliedHistoryRange.endMonth.slice(0,4))-Number(appliedHistoryRange.startMonth.slice(0,4)))*12 + Number(appliedHistoryRange.endMonth.slice(5))-Number(appliedHistoryRange.startMonth.slice(5))+1)) }, (_, i) => shiftYearMonth(appliedHistoryRange.startMonth, i)).filter((month) => !history.targetMonths.includes(month)).map((month) => <p key={month}>{month} 未納入：{history.historyMonthDetails.find((row) => row.yearMonth === month)?.reason || "沒有可用的歷史比較紀錄"}</p>)}
+                  </div>
+                )}
+
                 {!history.available ? (
                   <div className="rounded-xl border border-amber-100 bg-amber-50/45 px-4 py-3 text-sm font-bold leading-6 text-amber-800">
                     {history.statusDetail}
@@ -765,9 +860,7 @@ const SmartForecastAccuracyPanel = ({
                           </button>
                         ))}
                       </div>
-                      <p className="text-xs font-bold text-stone-400">
-                        {history.monthRangeLabel || `${historyRange.startMonth} ～ ${historyRange.endMonth}`}
-                      </p>
+                      <p className="text-xs font-bold text-stone-400">{history.monthRangeLabel}</p>
                     </div>
 
                     <div>

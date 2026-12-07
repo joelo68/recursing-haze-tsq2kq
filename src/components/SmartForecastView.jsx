@@ -802,10 +802,11 @@ const SmartForecastView = () => {
               <h2 className="font-extrabold text-lg">推估方式</h2>
             </div>
             <div className="mt-4 rounded-2xl bg-[#FAF7F1] border border-[#EEE6DA] p-4">
-              <p className="font-bold text-stone-700">目前正式推估維持不變</p>
+              <p className="font-bold text-stone-700">{["cyj", "anniu"].includes(brandId) ? "目前設定：智慧校正推估" : "目前設定：標準推估"}</p>
               <p className="text-sm text-stone-500 leading-6 mt-2">
-                這一階段只讓系統開始累積活動情境。等資料足夠後，才會比較一般月份與活動月份的差異，再決定是否採用新的智慧校正方式。
+                {["cyj", "anniu"].includes(brandId) ? "系統依本月業績與歷史營運節奏推估；資料符合條件時會套用校正，模型未就緒時則依本月進度推估。實際使用方式可能因資料狀態而不同。" : "此品牌目前使用既有標準推估；實際結果仍受資料狀態影響。"}
               </p>
+              <p className="text-sm text-stone-500 leading-6 mt-2">新的活動情境與權責模式仍供背景觀察；自動切換目前尚未開放。</p>
             </div>
             <div className="mt-4 text-xs text-stone-400 leading-5">
               不會因為新增活動，就立即把推估數字往上或往下調整。

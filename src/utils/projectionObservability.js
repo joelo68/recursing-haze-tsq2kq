@@ -750,6 +750,29 @@ const isCompleteComparableHistoryMonth = ({ month = null, brandId = "", checkpoi
   return true;
 };
 
+const explainHistoricalMonth = ({ month, brandId, checkpointDays }) => {
+  if (!month || typeof month !== "object") return "沒有可用的歷史比較紀錄";
+  if (normalizeBrandId(month.brandId) !== normalizeBrandId(brandId)) return "品牌資料不一致";
+  if (month.complete !== true) return "歷史比較紀錄標示未完成";
+  if (month.comparisonMode !== PROJECTION_ACCURACY_HISTORY_COMPARISON_MODE || month.statisticsVersion !== PROJECTION_ACCURACY_HISTORY_STATISTICS_VERSION) return "歷史比較資料格式不相符";
+  if (month.evidenceType === "live_checkpoint" && (month.scoreSemanticVersion !== PROJECTION_ACCURACY_SCORE_SEMANTIC_VERSION || !(Number(month.scoreRevision) >= 1) || !String(month.inputSignature || "").trim())) return "月底比較版本或核對資訊不完整";
+  if (month.evidenceType !== "live_checkpoint" && !HISTORICAL_STATIC_EVIDENCE_TYPES.includes(month.evidenceType)) return "歷史比較來源不相符";
+  for (const day of checkpointDays) {
+    const c = month.checkpoints?.[`day${String(day).padStart(2,"0")}`];
+    if (!c) return `${day} 日缺少比較紀錄`;
+    if (Number(c.cutoffDay) !== day || c.cutoffDate !== `${month.yearMonth}-${String(day).padStart(2,"0")}`) return `${day} 日比較日期不一致`;
+    for (const metric of HISTORY_METRIC_KEYS) {
+      const label = metric === "cash" ? "現金" : "權責";
+      if (c.phaseApplied?.[metric] !== true) return `${day} 日${label}智慧校正未套用`;
+      for (const method of HISTORY_METHOD_KEYS) {
+        const state = normalizeHistoricalScoreState(c?.[metric]?.[method]);
+        if (!state.eligible || state.actualWeight === null || state.errorWeight === null || state.absErrorWeight === null || state.actualWeight <= 0) return `${day} 日${label}比較結果不完整或不符合條件`;
+      }
+    }
+  }
+  return "歷史比較資料不符合完整性條件";
+};
+
 const normalizeLiveHistoryDocuments = ({ documents = [], brandId = "" } = {}) => {
   const normalizedBrandId = normalizeBrandId(brandId);
   const months = {};
@@ -854,6 +877,9 @@ export const buildProjectionHistoricalAccuracyComparison = ({
       ? completeMonths.filter((yearMonth) => yearMonth >= requestedStart && yearMonth <= requestedEnd)
       : completeMonths.slice(-safeLatestCount);
 
+  const historyMonthDetails = Object.entries(mergedMonths)
+    .filter(([yearMonth]) => normalizeYearMonth(yearMonth) && (!requestedStart || yearMonth >= requestedStart) && (!requestedEnd || yearMonth <= requestedEnd))
+    .map(([yearMonth, month]) => ({ yearMonth, included: completeMonths.includes(yearMonth), reason: completeMonths.includes(yearMonth) ? "符合現有方式比較條件" : explainHistoricalMonth({ month, brandId: normalizedBrandId, checkpointDays }) }));
   const selectedRows = selectedMonths.map((yearMonth) => mergedMonths[yearMonth]);
   const historicalBacktestMonthCount = selectedRows.filter((row) => (
     HISTORICAL_STATIC_EVIDENCE_TYPES.includes(String(row?.evidenceType || ""))
@@ -863,7 +889,7 @@ export const buildProjectionHistoricalAccuracyComparison = ({
   ).length;
   const liveMonthCount = selectedRows.filter((row) => row?.evidenceType === "live_checkpoint").length;
   const monthRangeLabel = selectedMonths.length
-    ? `${selectedMonths[0].replace("-", " 年 ")} 月～${selectedMonths[selectedMonths.length - 1].slice(5)} 月`
+    ? `${selectedMonths[0].replace("-", " 年 ")} 月～${selectedMonths[selectedMonths.length - 1].replace("-", " 年 ")} 月`
     : "";
 
   const base = {
@@ -887,6 +913,7 @@ export const buildProjectionHistoricalAccuracyComparison = ({
     checkpointDays,
     availableMonths: completeMonths,
     targetMonths: selectedMonths,
+    historyMonthDetails,
     rangeStartMonth: selectedMonths[0] || requestedStart || "",
     rangeEndMonth: selectedMonths[selectedMonths.length - 1] || requestedEnd || "",
     monthRangeLabel,
@@ -972,6 +999,126 @@ const describeCandidateCheckpointIssue = (reason = "") => {
   return "當次背景驗證沒有完成，建議確認當日推估資料是否完整。";
 };
 
+const describeScoreIssue = (entry) => {
+  const reason = String(entry?.reason || "");
+  if (reason === "CHECKPOINT_NOT_SCORE_ELIGIBLE") {
+    const reasons = Array.isArray(entry?.checkpointReasons) ? entry.checkpointReasons : [];
+    const labels = { CUTOFF_DAY_INCOMPLETE: "當時門市回報完整性未通過", ACTUAL_NOT_VALID: "當日實際業績無效", EFFECTIVE_PROJECTION_NOT_VALID: "目前推估資料無效", SHADOW_V1_NOT_VALID: "原推估資料未就緒", NAIVE_CURRENT_PACE_NOT_VALID: "依進度推估資料無效" };
+    return reasons.length ? reasons.map((r) => labels[r] || `其他條件（${r}）`).join("、") : "當日資料不符合評分條件";
+  }
+  const labels = { SHADOW_V1_NOT_READY: "原推估資料未就緒", ACTUAL_NOT_POSITIVE_FOR_PERCENTAGE_SCORE: "月底實際業績不大於零", INVALID_FORECAST_OR_ACTUAL: "推估值或月底實際值無效", ACCRUAL_RESIDUAL_SHADOW_NOT_ELIGIBLE: "新模式未符合觀察條件" };
+  return labels[reason] || (reason ? `比較條件（${reason}）` : "缺少完整比較資料");
+};
+
+const explainHistoricalScorecard = (accuracy) => {
+  const byDay = accuracy?.scorecard?.byCheckpoint;
+  if (!byDay) return "尚無逐日月底比較結果";
+  for (const key of PROJECTION_ACCURACY_CHECKPOINT_KEYS) {
+    const day = Number(key.slice(3));
+    const row = byDay[key];
+    if (!row) return `${day} 日缺少月底比較`;
+    for (const metric of ["cash", "accrual"]) {
+      const label = metric === "cash" ? "現金" : "權責";
+      if (row.model?.runtimePhase?.[metric]?.phaseApplied !== true) return `${day} 日${label}智慧校正未套用`;
+      for (const [method, name] of [["effective","目前模式"],["shadowV1","原本模式"],["currentPace","依進度模式"]]) {
+        const state = row?.[metric]?.[method];
+        if (!state || state.eligible !== true || !Number.isFinite(state.score?.actual) || !Number.isFinite(state.score?.error) || !Number.isFinite(state.score?.absError) || state.score.actual <= 0) return `${day} 日${label}${name}比較未通過：${describeScoreIssue(state)}`;
+      }
+    }
+  }
+  return "逐日比較條件已符合；年度歷史比較紀錄是否保存需另行確認";
+};
+
+// Re-evaluate immutable, same-time snapshots without changing saved records or model gates.
+export const evaluateSavedForecastPerformance = ({ brandId = "", currentYearMonth = "", months = [] } = {}) => {
+  const brand = normalizeBrandId(brandId);
+  const current = normalizeYearMonth(currentYearMonth);
+  if (!SMART_FORECAST_ACCRUAL_CANDIDATE.eligibleBrands.includes(brand) || !current) return [];
+  const seen = new Set();
+  return months.map(({ yearMonth, accuracy }) => {
+    const month = normalizeYearMonth(yearMonth);
+    if (!month || month >= current || seen.has(month)) return null;
+    seen.add(month);
+    const status = buildProjectionAccuracyObservabilitySnapshot({ accuracy, brandId: brand, yearMonth: month, currentYearMonth: current });
+    if (status.status !== "healthy") return { yearMonth: month, available: false, reason: status.statusLabel, days: [] };
+    const days = PROJECTION_ACCURACY_CHECKPOINT_KEYS.map((key) => {
+      const checkpoint = accuracy.checkpoints?.[key];
+      const date = `${month}-${key.slice(3)}`;
+      const quality = checkpoint?.cutoffDayCompleteness;
+      const qualityLabel = !quality ? "當時回報狀態不明" : quality.complete === true ? "當時回報完整" : (quality.scopeReady !== true || !Number.isFinite(quality.missingCount) || !Number.isFinite(quality.duplicateCount)) ? "當時回報範圍或品質待確認" : `當時 ${quality.missingCount} 家未回報${quality.duplicateCount ? `、${quality.duplicateCount} 家重複` : ""}`;
+      const metrics = Object.fromEntries(["cash", "accrual"].map((metric) => {
+        const finalActual = accuracy.finalActual?.[metric]?.value;
+        const forecast = checkpoint?.effective?.[metric]?.standard;
+        const reasons = checkpoint?.scoreEligibility?.[metric]?.reasons;
+        const valid = checkpoint?.cutoffDate === date && Array.isArray(reasons)
+          && reasons.every((reason) => ["CUTOFF_DAY_INCOMPLETE", "SHADOW_V1_NOT_VALID", "NAIVE_CURRENT_PACE_NOT_VALID"].includes(reason))
+          && Number.isFinite(finalActual) && finalActual > 0 && Number.isFinite(forecast);
+        const errorPct = valid ? Math.abs(forecast - finalActual) / finalActual * 100 : null;
+        return [metric, { valid, errorPct }];
+      }));
+      const shadow = checkpoint?.accrualResidualShadow;
+      const candidateValid = metrics.accrual.valid && date >= SMART_FORECAST_ACCRUAL_CANDIDATE.activationDate
+        && shadow?.candidateId === SMART_FORECAST_ACCRUAL_CANDIDATE.candidateId
+        && shadow?.eligible === true && Number.isFinite(shadow?.standard);
+      const candidateErrorPct = candidateValid ? Math.abs(shadow.standard - accuracy.finalActual.accrual.value) / accuracy.finalActual.accrual.value * 100 : null;
+      return { day: Number(key.slice(3)), present: Boolean(checkpoint), qualityLabel, qualityComplete: quality?.complete === true, metrics, candidateValid, candidateErrorPct };
+    });
+    const summarize = (rows, getError) => rows.length ? rows.reduce((sum, row) => sum + getError(row), 0) / rows.length : null;
+    const cashRows = days.filter((d) => d.metrics.cash.valid);
+    const actualRows = days.filter((d) => d.metrics.accrual.valid);
+    const matched = days.filter((d) => d.candidateValid);
+    const matchedComplete = matched.filter((d) => d.qualityComplete);
+    return { yearMonth: month, available: true, days,
+      usage: { cashCount: cashRows.length, cashMeanErrorPct: summarize(cashRows, (d) => d.metrics.cash.errorPct), accrualCount: actualRows.length, accrualMeanErrorPct: summarize(actualRows, (d) => d.metrics.accrual.errorPct) },
+      comparison: { count: matched.length, completeCount: matchedComplete.length, currentMeanErrorPct: summarize(matched, (d) => d.metrics.accrual.errorPct), candidateMeanErrorPct: summarize(matched, (d) => d.candidateErrorPct), completeCurrentMeanErrorPct: summarize(matchedComplete, (d) => d.metrics.accrual.errorPct), completeCandidateMeanErrorPct: summarize(matchedComplete, (d) => d.candidateErrorPct) } };
+  }).filter(Boolean);
+};
+
+// Only saved prospective candidate checkpoints are counted; historical reconstructions are excluded.
+export const evaluateNaturalForecastMonths = ({ brandId = "", currentYearMonth = "", months = [] } = {}) => {
+  const brand = normalizeBrandId(brandId);
+  const current = normalizeYearMonth(currentYearMonth);
+  if (!SMART_FORECAST_ACCRUAL_CANDIDATE.eligibleBrands.includes(brand) || !current) {
+    return { available: false, months: [], completeCount: 0 };
+  }
+  const seen = new Set();
+  const rows = months.map(({ yearMonth, accuracy }) => {
+    const month = normalizeYearMonth(yearMonth);
+    if (!month || month >= current || seen.has(month)) return null;
+    seen.add(month);
+    if (`${month}-25` < SMART_FORECAST_ACCRUAL_CANDIDATE.activationDate) return { yearMonth: month, complete: false, reason: "新模式尚未開始觀察" };
+    const status = buildProjectionAccuracyObservabilitySnapshot({ accuracy, brandId: brand, yearMonth: month, currentYearMonth: current });
+    if (status.status !== "healthy") return { yearMonth: month, complete: false, reason: status.statusLabel };
+    const actual = accuracy.finalActual?.accrual?.value;
+    if (!Number.isFinite(actual) || actual <= 0) return { yearMonth: month, complete: false, reason: "月底權責業績無法比較" };
+    const [performance] = evaluateSavedForecastPerformance({ brandId: brand, currentYearMonth: current, months: [{ yearMonth: month, accuracy }] });
+    const details = PROJECTION_ACCURACY_CHECKPOINT_KEYS.map((key) => {
+      const item = accuracy.checkpoints?.[key];
+      const day = Number(key.slice(3));
+      const savedDay = performance?.days?.find((row) => row.day === day);
+      const date = `${month}-${key.slice(3)}`;
+      const quality = item?.cutoffDayCompleteness;
+      let reason = "可比較";
+      if (date < SMART_FORECAST_ACCRUAL_CANDIDATE.activationDate) reason = "新模式當時尚未開始觀察";
+      else if (!item) reason = "沒有保存觀察紀錄";
+      else if (item.cutoffDate !== date) reason = "觀察日期不一致";
+      else if (quality?.scopeReady !== true || !Number.isFinite(quality?.expectedCount) || quality.expectedCount <= 0) reason = "當時門市範圍無法確認";
+      else if (!Number.isFinite(quality?.duplicateCount) || quality.duplicateCount !== 0) reason = "當時回報資料重複或無法確認";
+      else if (!Number.isFinite(quality?.missingCount) || quality.missingCount < 0) reason = "當時回報狀態無法確認";
+      else if (!item.accrualResidualShadow) reason = "沒有保存新模式結果";
+      else if (item.accrualResidualShadow.candidateId !== SMART_FORECAST_ACCRUAL_CANDIDATE.candidateId) reason = "新模式版本不一致";
+      else if (item.accrualResidualShadow.eligible !== true || !Number.isFinite(item.accrualResidualShadow.standard)) reason = describeCandidateCheckpointIssue(item.accrualResidualShadow.reason);
+      else if (!savedDay?.candidateValid) reason = "當時推估或月底業績無法比較";
+      const warning = reason === "可比較" && quality.missingCount > 0 ? `當時 ${quality.missingCount} 家尚未回報` : "";
+      return { day, complete: reason === "可比較", reason, warning };
+    });
+    const complete = details.every((row) => row.complete);
+    const completed = details.filter((row) => row.complete).length;
+    return { yearMonth: month, complete, details, historicalDetail: explainHistoricalScorecard(accuracy), reason: complete ? "六個觀察日均可比較" : `可比較 ${completed}/6 日` };
+  }).filter(Boolean);
+  return { available: true, months: rows, completeCount: rows.filter((row) => row.complete).length };
+};
+
 export const buildSmartForecastControlCenterSnapshot = ({
   accuracy = null,
   brandId = "",
@@ -989,9 +1136,9 @@ export const buildSmartForecastControlCenterSnapshot = ({
   const formalSmartExpected = PROJECTION_V2_BRANDS.includes(normalizedBrandId);
   const formalMode = {
     key: formalSmartExpected ? "smart_calibrated" : "standard",
-    label: formalSmartExpected ? "智慧校正模式" : "標準模式",
+    label: formalSmartExpected ? "智慧校正設定" : "標準模式",
     detail: formalSmartExpected
-      ? "正式推估仍使用目前已上線的智慧校正方式；新的權責模式只在背景觀察，不會改動正式數字。"
+      ? "此品牌設定使用智慧校正；實際是否套用取決於模型與資料狀態，模型未就緒時會依目前進度推估。新的權責模式仍在背景觀察。"
       : "目前維持標準推估；尚未加入新的權責背景觀察。",
   };
 
@@ -1102,7 +1249,7 @@ export const buildSmartForecastControlCenterSnapshot = ({
     } else if (scoredCount > 0) {
       stage = "month_scored";
       stageLabel = "本月自然驗證已完成";
-      stageDetail = "本月已有月底正式結果可比較；仍需累積更多自然月份後，才會評估是否開放模式切換。";
+      stageDetail = "本月已有月底實際結果可比較；仍須累積完整月份並經人工評估。";
       stageTone = "emerald";
     } else if (candidateTimeline.length > 0 && completedRows.length >= candidateTimeline.length) {
       stage = "awaiting_month_end";
@@ -1155,13 +1302,13 @@ export const buildSmartForecastControlCenterSnapshot = ({
         enabled: false,
         label: "切換推估模式",
         reason: candidateEligible
-          ? "目前仍在真實營運觀察，完成更多自然驗證後才會評估是否開放。"
+          ? "建議累積至少 3 個完整自然觀察月，再比較準確度並由人員評估；切換功能目前尚未開放。"
           : "目前品牌尚未進入智慧模式切換評估。",
       },
       automaticSmartForecast: {
         enabled: false,
         label: "啟用自動智慧推估",
-        reason: "自動切換目前尚未開放；未來仍需足夠的長期驗證與安全條件。",
+        reason: "建議累積至少 6 個完整自然觀察月，並完成準確度及安全評估；自動切換目前尚未開放。",
       },
     },
     learningSteps: [
