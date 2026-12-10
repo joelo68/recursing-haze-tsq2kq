@@ -1,3 +1,4 @@
+import { canReadSmartForecast } from "./utils/forecastPermission.mjs";
 import { clearAppUpdateCaches, updateTargetKey } from "./utils/appUpdateCleanup.js";
 import LoginReportReminder from "./components/LoginReportReminder.jsx";
 import { resolveLoginDirectorySummaryStatus } from "./utils/loginOrganizationReadiness.js";
@@ -76,6 +77,7 @@ const LOCAL_EMULATOR_FUNCTIONS = new Set([
   "manageActivityPerformance",
   "manageActivityPersonal",
   "manageStoreDailyReport",
+  "readPrivateForecastMaster",
 ]);
 const resolveFunctionsEndpoint = (functionName) => {
   if (isLocalEmulatorMode) {
@@ -85,6 +87,7 @@ const resolveFunctionsEndpoint = (functionName) => {
   }
   return `https://us-central1-cyjsituation-analysis.cloudfunctions.net/${functionName}`;
 };
+const PRIVATE_FORECAST_MASTER_ENDPOINT = resolveFunctionsEndpoint("readPrivateForecastMaster");
 const LOGIN_LOCATION_ENDPOINT = isLocalEmulatorMode ? "" : "https://resolveloginlocation-hyhcwrnyaa-uc.a.run.app";
 const DEVICE_ACCESS_ENDPOINT = resolveFunctionsEndpoint("checkDeviceAccess");
 const LOGIN_DIRECTORY_ENDPOINT = resolveFunctionsEndpoint("getApplicationLoginDirectory");
@@ -1761,7 +1764,16 @@ export default function App() {
     permissions,
   }), [currentBrandId, userRole, applicationSessionIdentity, permissions]);
 
+  const canAccessSmartForecastView = useMemo(() => canReadSmartForecast({
+    identity: applicationSessionIdentity,
+    brandId: currentBrandId,
+    roleId: userRole,
+    permissionContext,
+    permissions,
+  }), [applicationSessionIdentity, currentBrandId, userRole, permissionContext, permissions]);
+
   const canDirectorAccessView = useCallback((viewId) => {
+    if (viewId === "smart-forecast") return canAccessSmartForecastView;
     if (viewId === "activity-plans") return canUseActivityPageEntry() || canUseActivityAction("view");
     if (viewId === "therapist-manager" && userRole === "trainer") {
       return (
@@ -1773,7 +1785,7 @@ export default function App() {
     if (currentUser?.isMasterLogin === true) return true;
     if (!directorPermissionProfile?.allowedViews) return true;
     return directorPermissionProfile.allowedViews.has(viewId);
-  }, [userRole, currentUser?.isMasterLogin, directorPermissionProfile, permissions, canUseActivityPageEntry, canUseActivityAction]);
+  }, [userRole, currentUser?.isMasterLogin, directorPermissionProfile, permissions, canUseActivityPageEntry, canUseActivityAction, canAccessSmartForecastView]);
 
   const navigationPermissions = useMemo(() => {
     if (!userRole || !(canUseActivityPageEntry() || canUseActivityAction("view"))) return permissions;
@@ -1856,12 +1868,6 @@ export default function App() {
     setToast({ message: "目前角色尚未開放「店家排休」權限", type: "error" });
     setActiveView("dashboard");
   }, [activeView, canAccessStoreScheduleView]);
-
-  const canAccessSmartForecastView = useMemo(() => {
-    if (!userRole) return false;
-    if (userRole === "director") return canDirectorAccessView("smart-forecast");
-    return Array.isArray(permissions?.[userRole]) && permissions[userRole].includes("smart-forecast");
-  }, [userRole, permissions, canDirectorAccessView]);
 
   useEffect(() => {
     if (activeView !== "smart-forecast" || canAccessSmartForecastView) return;
@@ -3115,6 +3121,7 @@ export default function App() {
       setPermissionContext({
         status: "ready",
         ...permissionRequestContext,
+        documentExists: permissionsResult.value.exists(),
         revision: effectiveRevision,
       });
       setActivityPermissionReadiness({ status: "ready", brandId: brandIdAtStart, roleId: identityRoleId, principalKey, runtimeEpoch: ACTIVITY_PERMISSION_RUNTIME_EPOCH });
@@ -4847,6 +4854,18 @@ export default function App() {
     credentialPassword: securitySessionCredentialRef.current || "",
   }), [userRole, currentSecurityAccountRawId, currentSecurityAccountKey, currentUser, currentDeviceTrust]);
 
+  const readPrivateForecastMaster = useCallback(async (year) => {
+    const before = activityPermissionPrincipalKey(applicationSessionIdentityRef.current || {});
+    const brand = String(currentBrandId || "");
+    const result = await callDeviceSecurityEndpoint(PRIVATE_FORECAST_MASTER_ENDPOINT, {
+      brandId: brand, year, actor: buildDeviceSecurityActor(),
+    });
+    if (!before || before !== activityPermissionPrincipalKey(applicationSessionIdentityRef.current || {}) || currentBrandIdRef.current !== brand) {
+      throw new Error("登入身分已變更，請重新讀取");
+    }
+    return result.document || null;
+  }, [currentBrandId, callDeviceSecurityEndpoint, buildDeviceSecurityActor]);
+
   const canManageTherapistAccounts = Boolean(
     isDeviceSecuritySuperAdmin ||
     (userRole === "trainer" && canDirectorAccessView("therapist-manager"))
@@ -5256,7 +5275,7 @@ export default function App() {
       if (responseRevision <= expectedRevision) {
         return { ...result, contextApplied: false, permissionContext: requestContext };
       }
-      const publishedContext = { status: "ready", ...requestContext, revision: responseRevision };
+      const publishedContext = { status: "ready", ...requestContext, documentExists: true, revision: responseRevision };
       permissionAuthorityRevisionRef.current = { brandId: brandIdAtStart, principalKey, revision: responseRevision };
       setPermissions(result.permissions);
       setPermissionContext(publishedContext);
@@ -5762,7 +5781,7 @@ export default function App() {
     user, loading, personalReportStatus, managers: visibleManagers, managerOrder: visibleManagerOrder, monthlyTargetSummary, monthlyTargetReadState, retryMonthlyTargetSummary, currentLifecycleMasterState, currentDashboardSummary, currentRankingsSummary, currentReportSummaryReady, currentReportSummaryReadyYearMonth, currentReportSummaryReadyBrandId, currentSummaryRecalcFlagState, historicalDetailRefreshState, targets, rawData: visibleRawData, allReports: rawData,
     annualAggregatedData, annualDashboardSummaries, annualSummaryStatusMap, annualSummaryLoadState,
     annualMonthlyTargetSummaries, annualTargetSummaryLoadState, annualAggregateLoadState, therapistAnnualAggregatedData, // ★ 年度 trust / target / fallback readiness
-    showToast, openConfirm, fmtMoney, fmtNum, inputDate, setInputDate, setTargets, selectedYear, selectedMonth, setSelectedYear, setSelectedMonth, permissions: activeView === "activity-plans" ? activityPageContextPermissions : permissions, permissionContext, activityPermissionDiagnostic, storeAccounts, managerAuth, currentUser, userRole, logActivity, manageTherapistMasterAction, navigateToStore, activeView, appId,
+    showToast, openConfirm, fmtMoney, fmtNum, readPrivateForecastMaster, inputDate, setInputDate, setTargets, selectedYear, selectedMonth, setSelectedYear, setSelectedMonth, permissions: activeView === "activity-plans" ? activityPageContextPermissions : permissions, permissionContext, activityPermissionDiagnostic, storeAccounts, managerAuth, currentUser, userRole, logActivity, manageTherapistMasterAction, navigateToStore, activeView, appId,
     therapists: visibleTherapists, therapistReports: visibleTherapistReports, therapistSummaryState, therapistSchedules, therapistTargets, trainerAuth, systemExclusionState, auditExclusions, handleUpdateAuditExclusions, currentBrand, setCurrentBrandId, getCollectionPath, getDocPath, dailyLoginCount, yesterdayLoginCount, securityConfig, featureFlags, therapistModuleEnabled, isOnline, isLowPowerMode, trackTargetEditorRead,
     currentDeviceTrust, currentSecurityAccountKey, manageDeviceSecurityAction, reviewDeviceApprovalAction, updateTelegramSecurityAlertConfig, manageApplicationAccountAction, manageAdministrativeSettingAction, manageManagerOrganizationAction, manageManagementDelegationAction, updateModulePermissions, manageActivityPlanAction, manageActivityQuantityAction, manageActivityPerformanceAction, manageActivityPersonalAction, manageStoreDailyReportAction, updateProjectionContext, updateStoreSchedule, getProductionHealthSnapshotAction, appVersion: CURRENT_APP_VERSION, publishedSystemVersion, publishedSystemRelease, canManageDeviceSecurity: isDeviceSecuritySuperAdmin, canRevealTherapistPassword: isDeviceSecuritySuperAdmin, canDeleteTherapistAccount: isDeviceSecuritySuperAdmin, openDeviceApprovalPanel, openDailyAudit, deviceApprovalActionSummary,
     loginDirectory,
@@ -5775,7 +5794,7 @@ export default function App() {
     canDirectorAccessView,
     activityPlanActionGrants,
     isReadOnlyDirector: userRole === "director" && !canDirectorAccessView("history")
-  }), [user, loading, personalReportStatus, visibleManagers, visibleManagerOrder, monthlyTargetSummary, monthlyTargetReadState, retryMonthlyTargetSummary, currentLifecycleMasterState, currentDashboardSummary, currentRankingsSummary, currentReportSummaryReady, currentReportSummaryReadyYearMonth, currentReportSummaryReadyBrandId, currentSummaryRecalcFlagState, historicalDetailRefreshState, targets, visibleRawData, rawData, annualAggregatedData, annualDashboardSummaries, annualSummaryStatusMap, annualSummaryLoadState, annualTargetSummaryLoadState, annualAggregateLoadState, therapistAnnualAggregatedData, inputDate, selectedYear, selectedMonth, permissions, activityPageContextPermissions, activityPlanActionGrants, permissionContext, activityPermissionDiagnostic, storeAccounts, managerAuth, currentUser, userRole, logActivity, manageTherapistMasterAction, navigateToStore, activeView, appId, visibleTherapists, visibleTherapistReports, therapistSummaryState, therapistSchedules, therapistTargets, trainerAuth, systemExclusionState, auditExclusions, handleUpdateAuditExclusions, currentBrand, setCurrentBrandId, getCollectionPath, getDocPath, dailyLoginCount, yesterdayLoginCount, securityConfig, featureFlags, therapistModuleEnabled, isOnline, isLowPowerMode, trackTargetEditorRead, currentDeviceTrust, currentSecurityAccountKey, manageDeviceSecurityAction, reviewDeviceApprovalAction, updateTelegramSecurityAlertConfig, manageApplicationAccountAction, manageAdministrativeSettingAction, manageManagerOrganizationAction, manageManagementDelegationAction, updateModulePermissions, manageActivityPlanAction, manageActivityQuantityAction, manageActivityPerformanceAction, manageActivityPersonalAction, manageStoreDailyReportAction, updateProjectionContext, updateStoreSchedule, getProductionHealthSnapshotAction, publishedSystemVersion, publishedSystemRelease, isDeviceSecuritySuperAdmin, openDeviceApprovalPanel, openDailyAudit, deviceApprovalActionSummary, loginDirectory, fetchGlobalData, managers, delegations, activeDelegations, delegationAccess, accessibleStores, officialStores, delegatedStores, refreshDelegations, canAccessStore, canEditStoreReport, getActiveDelegationForStore, directorLevel, directorPermissionProfile, canDirectorAccessView]); // ★ 依賴陣列也要加
+  }), [user, loading, readPrivateForecastMaster, personalReportStatus, visibleManagers, visibleManagerOrder, monthlyTargetSummary, monthlyTargetReadState, retryMonthlyTargetSummary, currentLifecycleMasterState, currentDashboardSummary, currentRankingsSummary, currentReportSummaryReady, currentReportSummaryReadyYearMonth, currentReportSummaryReadyBrandId, currentSummaryRecalcFlagState, historicalDetailRefreshState, targets, visibleRawData, rawData, annualAggregatedData, annualDashboardSummaries, annualSummaryStatusMap, annualSummaryLoadState, annualTargetSummaryLoadState, annualAggregateLoadState, therapistAnnualAggregatedData, inputDate, selectedYear, selectedMonth, permissions, activityPageContextPermissions, activityPlanActionGrants, permissionContext, activityPermissionDiagnostic, storeAccounts, managerAuth, currentUser, userRole, logActivity, manageTherapistMasterAction, navigateToStore, activeView, appId, visibleTherapists, visibleTherapistReports, therapistSummaryState, therapistSchedules, therapistTargets, trainerAuth, systemExclusionState, auditExclusions, handleUpdateAuditExclusions, currentBrand, setCurrentBrandId, getCollectionPath, getDocPath, dailyLoginCount, yesterdayLoginCount, securityConfig, featureFlags, therapistModuleEnabled, isOnline, isLowPowerMode, trackTargetEditorRead, currentDeviceTrust, currentSecurityAccountKey, manageDeviceSecurityAction, reviewDeviceApprovalAction, updateTelegramSecurityAlertConfig, manageApplicationAccountAction, manageAdministrativeSettingAction, manageManagerOrganizationAction, manageManagementDelegationAction, updateModulePermissions, manageActivityPlanAction, manageActivityQuantityAction, manageActivityPerformanceAction, manageActivityPersonalAction, manageStoreDailyReportAction, updateProjectionContext, updateStoreSchedule, getProductionHealthSnapshotAction, publishedSystemVersion, publishedSystemRelease, isDeviceSecuritySuperAdmin, openDeviceApprovalPanel, openDailyAudit, deviceApprovalActionSummary, loginDirectory, fetchGlobalData, managers, delegations, activeDelegations, delegationAccess, accessibleStores, officialStores, delegatedStores, refreshDelegations, canAccessStore, canEditStoreReport, getActiveDelegationForStore, directorLevel, directorPermissionProfile, canDirectorAccessView]); // ★ 依賴陣列也要加
   
   const memoizedViews = useMemo(() => {
     return (
