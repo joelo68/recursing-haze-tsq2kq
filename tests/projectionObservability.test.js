@@ -112,7 +112,7 @@ test("Smart Forecast Control Center waits for 10/07 without backfilling 10/05", 
 
   assert.equal(state.stage, "waiting_activation");
   assert.equal(state.nextCheckpoint.date, "2026-10-07");
-  assert.equal(state.candidate.historicalMonthCount, 0);
+  assert.equal(state.candidate.historicalMonthCount, null);
   assert.equal(state.candidate.expectedCheckpointCount, 5);
   assert.equal(state.candidate.completedCheckpointCount, 0);
   assert.equal(state.timeline.find((row) => row.day === 5)?.status, "not_applicable");
@@ -541,4 +541,15 @@ test("B2B Accuracy contracts stay aligned with B2A writer and brand-scoped front
     /match \/artifacts\/\{appId\}\/public\/data\/projection_accuracy_history\/\{document=\*\*\} \{[\s\S]*?allow read: if cyjLegacyIdentity\(appId\);[\s\S]*?allow write: if false;/
   );
   assert.equal((rules.match(/collectionName != 'projection_accuracy_history'/g) || []).length, 2);
+});
+
+
+
+test("control center reports private history only after it is read", () => {
+  const notLoaded = buildSmartForecastControlCenterSnapshot({ brandId: "cyj", currentDate: "2026-12-10" });
+  assert.equal(notLoaded.candidate.historicalMonthCount, null);
+  assert.equal(notLoaded.capabilities.historyReview, true);
+  const history = { available: true, availableMonths: ["2026-08", "2026-09"] };
+  const loaded = buildSmartForecastControlCenterSnapshot({ brandId: "cyj", currentDate: "2026-12-10", historicalComparison: history });
+  assert.equal(loaded.candidate.historicalMonthCount, 2);
 });
