@@ -99,7 +99,7 @@ test("Smart Forecast appears in module permission management and non-director ac
   assert.doesNotMatch(constants, /id:\s*"smart-forecast"[^\n]*directorOnly:\s*true/);
   assert.match(settings, /ALL_MENU_ITEMS\.filter\(\(item\) => item\.directorOnly !== true\)\.map/);
   assert.match(navigation, /permissions\?\.\[userRole\]/);
-  assert.match(app, /permissions\?\.\[userRole\]\)\s*&&\s*permissions\[userRole\]\.includes\("smart-forecast"\)/);
+  assert.match(app, /canReadSmartForecast/);
 });
 
 

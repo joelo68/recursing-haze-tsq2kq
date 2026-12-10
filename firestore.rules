@@ -434,6 +434,32 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // Private historical backtests: authenticate brand and the server-issued role,
+    // then consult that brand's current permissions. No browser writes.
+    function canReadForecastBacktest(brandId, permissionPath) {
+      let role = request.auth.token.roleId;
+      let level = request.auth.token.get('directorLevel', '');
+      let permission = get(permissionPath).data;
+      return sameBrandIdentity(brandId)
+        && (role == 'director' && level == 'super_admin'
+          || exists(permissionPath) && (
+            role == 'director' && level in ['operation_admin', 'finance_admin', 'viewer']
+              && permission.get('directorLevels', {}).get(level, []) is list
+              && 'smart-forecast' in permission.get('directorLevels', {}).get(level, [])
+            || role in ['trainer', 'manager', 'store', 'therapist']
+              && permission.get(role, []) is list
+              && 'smart-forecast' in permission.get(role, [])
+          ));
+    }
+    match /brands/{brandId}/projection_private_backtest/{year} {
+      allow read: if canReadForecastBacktest(brandId, /databases/$(database)/documents/brands/$(brandId)/settings/permissions);
+      allow write: if false;
+    }
+    match /artifacts/{appId}/public/data/projection_private_backtest/{year} {
+      allow read: if appId == 'default-app-id' && canReadForecastBacktest('cyj', /databases/$(database)/documents/artifacts/$(appId)/public/data/global_settings/permissions);
+      allow write: if false;
+    }
+
     // Smart Forecast B3B Projection Context：營運情境 authority。
     // 前端登入後只讀；所有寫入由最高管理者安全 Backend writer 執行。
     match /brands/{brandId}/projection_context/{document=**} {
@@ -483,6 +509,7 @@ service cloud.firestore {
         && collectionName != 'projection_models'
         && collectionName != 'projection_accuracy'
         && collectionName != 'projection_accuracy_history'
+        && collectionName != 'projection_private_backtest'
         && collectionName != 'projection_context'
         && collectionName != 'current_store_month_reports'
         && collectionName != 'current_store_month_reports_status'
@@ -527,6 +554,7 @@ service cloud.firestore {
         && collectionName != 'projection_models'
         && collectionName != 'projection_accuracy'
         && collectionName != 'projection_accuracy_history'
+        && collectionName != 'projection_private_backtest'
         && collectionName != 'projection_context'
         && collectionName != 'current_store_month_reports'
         && collectionName != 'current_store_month_reports_status'

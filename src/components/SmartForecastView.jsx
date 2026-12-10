@@ -182,6 +182,7 @@ const SmartForecastView = () => {
   const {
     currentBrand,
     getCollectionPath,
+    readPrivateForecastMaster,
     officialStores = [],
     managers = {},
     managerOrder = [],
@@ -819,6 +820,8 @@ const SmartForecastView = () => {
           brandLabel={brandLabel}
           selectedMonth={selectedMonth}
           getCollectionPath={getCollectionPath}
+          readPrivateForecastMaster={readPrivateForecastMaster}
+          useMasterCredential={currentUser?.isMasterLogin === true}
           onSelectCurrentMonth={(yearMonth) => setSelectedMonth(yearMonth)}
         />
 

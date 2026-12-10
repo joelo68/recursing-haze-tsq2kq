@@ -65,6 +65,8 @@ const SmartForecastAccuracyPanel = ({
   selectedMonth = "",
   getCollectionPath,
   onSelectCurrentMonth,
+  readPrivateForecastMaster,
+  useMasterCredential = false,
 }) => {
   const [accuracyState, setAccuracyState] = useState(emptyAccuracyState);
   const [observationState, setObservationState] = useState({ status: "idle", result: null });
@@ -77,6 +79,7 @@ const SmartForecastAccuracyPanel = ({
   const [appliedHistoryRange, setAppliedHistoryRange] = useState(null);
   const [historyDetailsOpen, setHistoryDetailsOpen] = useState(false);
   const [historyDocuments, setHistoryDocuments] = useState({});
+  const [privateHistoryDocuments, setPrivateHistoryDocuments] = useState({});
   const [historyState, setHistoryState] = useState(emptyHistoryState);
 
   const accuracyCacheRef = useRef(new Map());
@@ -158,6 +161,7 @@ const SmartForecastAccuracyPanel = ({
     setObservationState({ status: "idle", result: null });
     historyCacheRef.current = new Map();
     setHistoryDocuments({});
+    setPrivateHistoryDocuments({});
     setAppliedHistoryRange(null);
     setHistoryState(emptyHistoryState());
     setHistoryOpen(false);
@@ -192,12 +196,25 @@ const SmartForecastAccuracyPanel = ({
     [historyDocuments]
   );
 
+  const privateEvidence = useMemo(() => {
+    const primary = { checkpointDays: [5, 7, 10, 15, 20, 25], brands: { [normalizedBrandId]: { months: {} } } };
+    const supplemental = { evidenceVersion: "projection-accuracy-historical-current-authority-evidence-v1", auditSchemaVersion: "projection-accuracy-historical-backtest-current-authority-readonly-v1", statisticsVersion: "normalized-wape-components-v1", checkpointDays: primary.checkpointDays, brands: { [normalizedBrandId]: { months: {} } } };
+    for (const item of Object.values(privateHistoryDocuments)) {
+      if (item?.schemaVersion !== "private-forecast-backtest-v1" || item?.brandId !== normalizedBrandId) continue;
+      Object.assign(primary.brands[normalizedBrandId].months, item.primaryMonths || {});
+      Object.assign(supplemental.brands[normalizedBrandId].months, item.supplementalMonths || {});
+    }
+    return { primary, supplemental };
+  }, [normalizedBrandId, privateHistoryDocuments]);
+
   const history = useMemo(() => buildProjectionHistoricalAccuracyComparison({
     brandId,
+    evidence: privateEvidence.primary,
+    supplementalEvidence: privateEvidence.supplemental,
     liveHistoryDocuments,
     startMonth: (appliedHistoryRange || historyRange).startMonth,
     endMonth: (appliedHistoryRange || historyRange).endMonth,
-  }), [brandId, appliedHistoryRange, historyRange.endMonth, historyRange.startMonth, liveHistoryDocuments]);
+  }), [brandId, appliedHistoryRange, historyRange.endMonth, historyRange.startMonth, liveHistoryDocuments, privateEvidence]);
 
   const loadHistory = useCallback(async ({ force = false } = {}) => {
     if (!canUseRollingHistory || typeof getCollectionPath !== "function") return;
@@ -226,23 +243,29 @@ const SmartForecastAccuracyPanel = ({
     }));
 
     const nextDocuments = { ...historyDocuments };
+    const nextPrivateDocuments = { ...privateHistoryDocuments };
     let readCount = 0;
     const errors = [];
 
     for (const year of years) {
       const cacheKey = `${brandId || "unknown"}|${year}`;
-      if (!force && historyCacheRef.current.has(cacheKey)) {
-        nextDocuments[year] = historyCacheRef.current.get(cacheKey);
-        continue;
-      }
 
       try {
+        if (useMasterCredential) {
+          if (typeof readPrivateForecastMaster !== "function") throw new Error("私人歷史資料服務尚未就緒");
+          nextPrivateDocuments[year] = await readPrivateForecastMaster(year);
+        } else {
+          const privateSnap = await getDocFromServer(doc(getCollectionPath("projection_private_backtest"), year));
+          nextPrivateDocuments[year] = privateSnap.exists() ? privateSnap.data() : null;
+        }
         const snap = await getDoc(doc(getCollectionPath("projection_accuracy_history"), year));
         readCount += 1;
         const data = snap.exists() ? (snap.data() || {}) : null;
         historyCacheRef.current.set(cacheKey, data);
         nextDocuments[year] = data;
       } catch (error) {
+        delete nextPrivateDocuments[year];
+        delete nextDocuments[year];
         errors.push(error?.message || String(error));
       }
     }
@@ -250,6 +273,7 @@ const SmartForecastAccuracyPanel = ({
     if (requestSeq !== historyRequestSeq.current) return;
 
     setHistoryDocuments(nextDocuments);
+    setPrivateHistoryDocuments(nextPrivateDocuments);
     if (!errors.length) setAppliedHistoryRange({ ...historyRange });
     setHistoryState((prev) => ({
       status: errors.length ? "error" : "ready",
@@ -265,6 +289,9 @@ const SmartForecastAccuracyPanel = ({
     canUseRollingHistory,
     getCollectionPath,
     historyDocuments,
+    privateHistoryDocuments,
+    readPrivateForecastMaster,
+    useMasterCredential,
     historyRange,
   ]);
 

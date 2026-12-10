@@ -31,6 +31,8 @@ const {
 
 if (!admin.apps.length) admin.initializeApp();
 const db = admin.firestore();
+const { createPrivateForecastMasterFunction } = require("./privateForecastMaster");
+exports.readPrivateForecastMaster = createPrivateForecastMasterFunction({ admin, db });
 
 // ==========================================
 // ★ Batch 8A：Projection Model Authority
