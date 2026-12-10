@@ -1117,14 +1117,12 @@ export const buildSmartForecastControlCenterSnapshot = ({
   accuracy = null,
   brandId = "",
   currentDate = "",
+  historicalComparison = null,
 } = {}) => {
   const normalizedBrandId = normalizeBrandId(brandId);
   const today = normalizeProjectionDateKey(currentDate) || getTaipeiProjectionDateKey();
   const currentYearMonth = normalizeYearMonth(today.slice(0, 7));
-  const history = buildProjectionHistoricalAccuracyComparison({
-    brandId: normalizedBrandId,
-    latestMonthCount: 24,
-  });
+  const history = historicalComparison || { available: false, availableMonths: [] };
   const candidate = SMART_FORECAST_ACCRUAL_CANDIDATE;
   const candidateEligible = candidate.eligibleBrands.includes(normalizedBrandId);
   const formalSmartExpected = PROJECTION_V2_BRANDS.includes(normalizedBrandId);
@@ -1276,7 +1274,7 @@ export const buildSmartForecastControlCenterSnapshot = ({
       eligible: candidateEligible,
       activationDate: candidate.activationDate,
       metric: candidate.metric,
-      historicalMonthCount: history.availableMonths.length,
+      historicalMonthCount: historicalComparison ? history.availableMonths.length : null,
       historicalMonths: history.availableMonths,
       completedCheckpointCount: completedRows.length,
       expectedCheckpointCount: candidateTimeline.length,
@@ -1290,7 +1288,7 @@ export const buildSmartForecastControlCenterSnapshot = ({
     attentionCount: attentionRows.length,
     timeline,
     capabilities: {
-      historyReview: history.available === true,
+      historyReview: formalSmartExpected,
       refreshStatus: true,
       manualModeSwitch: {
         enabled: false,

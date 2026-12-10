@@ -340,6 +340,7 @@ const SmartForecastAccuracyPanel = ({
   const controlState = buildSmartForecastControlCenterSnapshot({
     accuracy: isCurrentMonth ? accuracyState.raw : null,
     brandId,
+    historicalComparison: historyState.status === "ready" ? history : null,
   });
 
   const data = accuracyState.data;
@@ -485,7 +486,7 @@ const SmartForecastAccuracyPanel = ({
                 <div>
                   <p className="text-sm font-extrabold text-stone-700">智慧學習進度</p>
                   <p className="mt-0.5 text-xs font-bold text-stone-400">
-                    已有 {controlState.candidate.historicalMonthCount} 個完整歷史月份；本月自然驗證 {controlState.candidate.completedCheckpointCount}/{controlState.candidate.expectedCheckpointCount}。
+                    {controlState.candidate.historicalMonthCount === null ? "歷史月份尚未讀取" : `已讀取範圍有 ${controlState.candidate.historicalMonthCount} 個完整歷史月份`}；本月自然驗證 {controlState.candidate.completedCheckpointCount}/{controlState.candidate.expectedCheckpointCount}。
                   </p>
                 </div>
                 <span className="rounded-full border border-stone-100 bg-white px-2.5 py-1 text-[11px] font-extrabold text-stone-500">
