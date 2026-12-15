@@ -1,20 +1,20 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createTherapistAnnualHandler } = require('../functions/therapistAnnualAuthority.cjs');
-const records = [{date:'2026-01-03',therapistId:'a',therapistName:'甲',totalRevenue:100},{date:'2026-02-03',therapistId:'b',therapistName:'乙',totalRevenue:200}];
+const records = [{date:'2026-01-03',therapistId:'a',therapistName:'甲',totalRevenue:100},{date:'2026-02-03',therapistId:'b',therapistName:'乙',totalRevenue:200},{date:'2025-01-03',therapistId:'a',therapistName:'甲',totalRevenue:900}];
 function harness({role='therapist', account='a', page=true, trusted=true, brand='cyj', noReports=false}={}) {
  const decoded={brandId:brand,roleId:role,accountId:account,drcyjIdentity:true};
  const settings={permissions:{therapist:page?['annual']:[],manager:['annual']},org_structure:{managers:{北:['A']}},store_account_data:{accounts:[]}};
  const collection=(db,brandId,name)=>({
    doc(id){ return {get:async()=>({exists:id==='a_2026',data:()=>({monthlyTargets:{1:'400',2:'0'}})})}; },
-   where(field,op,value){ let filters=[[field,op,value]]; const q={where(f,o,v){filters.push([f,o,v]);return q},limit(){return q},async get(){return {docs:(name==='therapist_daily_reports'&&!noReports?records:[]).filter(r=>filters.every(([f,o,v])=>o==='=='?r[f]===v:o==='>='?r[f]>=v:o==='<='?r[f]<=v:true)).map(r=>({data:()=>r}))}}};return q;},
+   where(field,op,value){ let filters=[[field,op,value]]; const q={where(f,o,v){filters.push([f,o,v]);return q},limit(){return q},async get(){if(name==='therapist_daily_reports' && filters.some(([f])=>f==='therapistId') && filters.some(([f])=>f==='date')) throw Error('missing_composite_index');return {docs:(name==='therapist_daily_reports'&&!noReports?records:[]).filter(r=>filters.every(([f,o,v])=>o==='=='?r[f]===v:o==='>='?r[f]>=v:o==='<='?r[f]<=v:true)).map(r=>({data:()=>r}))}}};return q;},
    async get(){return {docs:[]}}
  });
  const handler=createTherapistAnnualHandler({db:{},admin:{},requireAuth:async()=>({ok:true,decoded}),validateClaims:()=>({ok:true,mode:'application_identity'}),verifyTrusted:async()=>({ok:trusted,actorRole:role,actorAccountId:account,actorName:account,credential:{directorLevel:'super_admin'}}),verifyTherapist:async()=>({ok:trusted,actorRole:role,actorAccountId:account,actorName:account}),brandSetting:(db,b,id)=>({get:async()=>({exists:!!settings[id],data:()=>settings[id]})}),brandCollection:collection});
  const call=async body=>{let status;const res={status(x){status=x;return this},json(json){return {status,json}}};return handler({method:'POST',body:{brandId:'cyj',year:'2026',actor:{},...body}},res)};
  return {call};
 }
-test('已授權管理師讀取只回傳本人及個人月目標',async()=>{const r=await harness().call();assert.equal(r.status,200);assert.deepEqual(r.json.rows.map(x=>x.therapistId),['a']);assert.equal(r.json.rows[0].months[0].target,400);assert.equal(r.json.rows[0].months[1].target,0);assert.equal(r.json.rows[0].months[2].target,null);});
+test('已授權管理師不需組合索引，只回傳本人所選年度及個人月目標',async()=>{const r=await harness().call();assert.equal(r.status,200);assert.deepEqual(r.json.rows.map(x=>x.therapistId),['a']);assert.equal(r.json.rows[0].totalRevenue,100);assert.equal(r.json.rows[0].months[0].target,400);assert.equal(r.json.rows[0].months[1].target,0);assert.equal(r.json.rows[0].months[2].target,null);});
 test('頁面未開放、裝置未驗證及跨品牌皆拒絕',async()=>{for(const c of [{page:false},{trusted:false},{brand:'anniu'}]) assert.equal((await harness(c).call()).status,403)});
 test('拒絕使用者自行指定其他人',async()=>{assert.equal((await harness().call({accountId:'b'})).status,400)});
 

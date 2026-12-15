@@ -38,8 +38,12 @@ function createTherapistAnnualHandler({ db, admin, requireAuth, validateClaims, 
       }
       if (roleId === 'therapist') profiles=[{id:accountId,name:verified.actorName || ''}];
       const start = `${body.year}-01-01`, end = `${body.year}-12-31`;
-      let query = brandCollection(db,brandId,'therapist_daily_reports').where('date','>=',start).where('date','<=',end);
-      if (roleId === 'therapist') query = query.where('therapistId','==',accountId);
+      const reports = brandCollection(db,brandId,'therapist_daily_reports');
+      // The personal lookup uses the existing single-field index. The annual
+      // aggregator below filters the year after the server has scoped the person.
+      const query = roleId === 'therapist'
+        ? reports.where('therapistId','==',accountId)
+        : reports.where('date','>=',start).where('date','<=',end);
       const snapshot = await query.limit(20001).get();
       if (snapshot.docs.length > 20000) throw new Error('annual_data_too_large');
       const rows = buildTherapistAnnualAnalysis({ year:body.year, reports:snapshot.docs.map(d=>d.data()), roleId, accountId, allowedTherapistIds });
