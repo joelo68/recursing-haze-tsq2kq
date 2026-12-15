@@ -20,6 +20,13 @@ const AnnualPanelHarness = () => {
   return <TherapistAnnualPanel rows={rows} year="2026" roleId={role} loading={params.get('loading') === 'yes'} />;
 };
 
+const AnnualRewardHarness = () => {
+  const params = new URLSearchParams(window.location.search);
+  const [amounts,setAmounts]=useState([13000000,18000000,21000000]);
+  const rows=[{therapistId:'a',therapistName:'測試管理師',months:Array.from({length:12},(_,i)=>({month:i+1,revenue:i===0?14000000:0,reportCount:i===0?1:0,target:null}))}];
+  return <TherapistAnnualPanel rows={rows} year="2026" roleId="therapist" reward={{loading:false,error:false,amounts}} canManageReward={params.get('admin')==='yes'} onVerifyRewardKey={async key=>({verified:key==='fixture-key'})} onSaveReward={async(values,key)=>{if(key!=='fixture-key')throw Error('invalid');setAmounts(values);}} />;
+};
+
 const AnnualPageHarness = () => {
   const rows = useMemo(() => [['a','測試管理師',300],['b','測試管理師乙',600],['c','測試管理師丙',900],['d','尚未回報管理師',0]].map(([therapistId,therapistName,revenue])=>({therapistId,therapistName,totalRevenue:revenue,months:Array.from({length:12},(_,i)=>({month:i+1,revenue:i===0?revenue:0,reportCount:i===0&&revenue>0?2:0,target:i===0?400:null}))})), []);
   const value = useMemo(() => ({ userRole:'director',currentUser:{id:'d',name:'測試主管'},selectedYear:2026,currentBrand:{id:'cyj'},managers:{北區:['測試','示範'],南區:['體驗']},therapists:[{id:'a',store:'測試'},{id:'b',store:'示範'},{id:'c',store:'體驗'},{id:'d',store:'示範'}],managerOrder:['北區','南區'],budgets:{},annualAggregatedData:[],annualDashboardSummaries:[],annualSummaryStatusMap:{},annualMonthlyTargetSummaries:{},auditExclusions:[],systemExclusionState:{ready:true,brandId:'cyj',stores:[]},currentLifecycleMasterState:{ready:false,brandId:'cyj'},fmtMoney:n=>`$${Number(n||0).toLocaleString()}`,fmtNum:n=>String(n||0),showToast:()=>{},handleUpdateAuditExclusions:()=>{},readTherapistAnnual:async()=>rows }), [rows]);
@@ -484,6 +491,7 @@ const Harness = () => {
   if (testCase === "security") return <SecurityHarness />;
   if (testCase === "health") return <HealthHarness />;
   if (testCase === "annual-panel") return <AnnualPanelHarness />;
+  if (testCase === "annual-reward") return <AnnualRewardHarness />;
   if (testCase === "annual-page") return <AnnualPageHarness />;
   return <LoginHarness />;
 };

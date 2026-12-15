@@ -197,6 +197,10 @@ exports.manageActivityPersonal = onRequest({ cors: true, timeoutSeconds: 20, mem
 
 const { createTherapistAnnualHandler } = require('./therapistAnnualAuthority.cjs');
 exports.readTherapistAnnual = onRequest({ cors: true, timeoutSeconds: 30, memory: '256MiB' }, createTherapistAnnualHandler({ db, admin, requireAuth: requireFirebaseRequestAuth, validateClaims: validatePersonalClaims, verifyTrusted: verifyTrustedApplicationActor, verifyTherapist: verifyPersonalActivityActor, brandSetting: getDeviceSecurityBrandSettingDoc, brandCollection: getDeviceSecurityBrandCollection }));
+const { createRewardThresholdHandler } = require('./annualRewardThresholds.cjs');
+const { annualPageAllowed } = require('./therapistAnnualScope.cjs');
+const { assertMasterManagementKey } = require('./accountAuthority');
+exports.manageAnnualRewardThresholds = onRequest({ cors: true, timeoutSeconds: 30, memory: '256MiB' }, createRewardThresholdHandler({db,admin,requireAuth:requireFirebaseRequestAuth,validateClaims:validatePersonalClaims,verifyTrusted:verifyTrustedApplicationActor,verifyTherapist:verifyPersonalActivityActor,brandSetting:getDeviceSecurityBrandSettingDoc,annualPageAllowed,assertMasterManagementKey}));
 
 // ==========================================
 // ★ P0-FINAL-1D-A1：Administrative Settings Authority
