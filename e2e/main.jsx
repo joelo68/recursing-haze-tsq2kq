@@ -17,7 +17,7 @@ const AnnualPanelHarness = () => {
   const role = params.get('role') || 'therapist';
   const value = params.get('milestone') === 'yes' ? 18000000 : 300;
   const rows = [{therapistId:'a',therapistName:'測試管理師',totalRevenue:value,months:Array.from({length:12},(_,i)=>({month:i+1,revenue:i===0?value:0,reportCount:i===0?2:0,target:i===0?400:null}))}];
-  return <TherapistAnnualPanel rows={rows} year="2026" roleId={role} />;
+  return <TherapistAnnualPanel rows={rows} year="2026" roleId={role} loading={params.get('loading') === 'yes'} />;
 };
 
 const AnnualPageHarness = () => {

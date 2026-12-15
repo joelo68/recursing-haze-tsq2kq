@@ -1,5 +1,13 @@
 import { test, expect } from '@playwright/test';
 
+test('年度資料讀取時顯示清楚的載入動畫與提示', async ({page}) => {
+  await page.goto('/e2e/index.html?case=annual-panel&loading=yes');
+  const status = page.getByRole('status');
+  await expect(status).toContainText('年度資料讀取中');
+  await expect(status).toContainText('正在為您整理業績，請稍候');
+  await expect(status.locator('svg.animate-spin')).toBeVisible();
+});
+
 for (const [label,viewport] of [['desktop',{width:1280,height:800}],['mobile',{width:390,height:844}]]) {
   test(`${label}: 管理師只看到本人年度畫面`,async({page})=>{
     await page.setViewportSize(viewport);
