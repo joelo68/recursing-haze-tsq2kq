@@ -122,10 +122,10 @@ Repository root 不保存一次性交付 artifacts。下列類型若已完成正
 
 # 6. 目前版本／正式狀態
 
-不要在本索引複製完整 Production 狀態。只固定：
+以下為此程式碼版本，正式上線狀態仍以 CURRENT_STATE.md 為準：
 
 ```text
-CURRENT_APP_VERSION = 3.7.2
+CURRENT_APP_VERSION = 3.7.3
 ```
 
 其餘 Production runtime commit、Frontend gh-pages、已部署 Functions、Production confirmation 均讀：

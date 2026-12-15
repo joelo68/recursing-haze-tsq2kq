@@ -99,3 +99,6 @@ jobs:
 
       - name: Run all Firestore Rules emulator tests
         run: npm run ci:rules
+
+      - name: Run annual analysis authorization and data emulator test
+        run: npx --yes firebase-tools@15.30.2 emulators:exec --project demo-drcyj-activity-sales --only firestore,auth "node --test tests/therapistAnnualFirestoreEmulator.test.mjs"

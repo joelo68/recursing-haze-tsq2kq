@@ -79,7 +79,7 @@ for (const file of functionSources) {
 
 const nonEmulatorTests = fs
   .readdirSync(path.join(ROOT, "tests"))
-  .filter((name) => name.endsWith(".test.js"))
+  .filter((name) => (name.endsWith(".test.js") || name.endsWith(".test.cjs")))
   .sort()
   .map((name) => path.join("tests", name));
 

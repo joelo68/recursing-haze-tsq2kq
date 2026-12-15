@@ -1,0 +1,73 @@
+'use strict';
+const { annualPageAllowed, authorizedPeople } = require('./therapistAnnualScope.cjs');
+const { buildTherapistAnnualAnalysis } = require('./therapistAnnualAnalysis.cjs');
+const { normalizeDelegationStoreCore, normalizeComparableDelegation, normalizeStoreAccounts, resolveDelegationStores } = require('./managementDelegationAuthority');
+
+function createTherapistAnnualHandler({ db, admin, requireAuth, validateClaims, verifyTrusted, verifyTherapist, brandSetting, brandCollection, now = () => new Date() }) {
+  return async (req, res) => {
+    if (req.method !== 'POST') return res.status(405).json({ ok:false, code:'method_not_allowed' });
+    try {
+      const body = req.body || {};
+      if (Object.keys(body).some(k => !['brandId','year','actor'].includes(k)) || !/^\d{4}$/.test(String(body.year))) throw new Error('invalid_request');
+      const auth = await requireAuth(req, admin);
+      const identity = auth?.decoded || {};
+      const { brandId, roleId, accountId } = identity;
+      const claims = validateClaims(auth, { brandId, roleId, accountId });
+      if (!auth?.ok || !['cyj','anniu','yibo'].includes(brandId) || brandId !== body.brandId || !['director','trainer','manager','store','therapist'].includes(roleId) || !accountId || identity.drcyjIdentity !== true || !claims?.ok || claims.mode !== 'application_identity') throw new Error('identity_invalid');
+      const verified = await (roleId === 'therapist' ? verifyTherapist : verifyTrusted)({ db, brandId, actor: { roleId, accountId, deviceId: body.actor?.deviceId, credentialPassword: body.actor?.credentialPassword }, allowedRoles:[roleId] });
+      if (!verified?.ok || verified.actorRole !== roleId || verified.actorAccountId !== accountId) throw new Error('identity_invalid');
+      const permSnap = await brandSetting(db,brandId,'permissions').get();
+      const permissions = permSnap.exists ? permSnap.data() : {};
+      const directorLevel = verified.credential?.isMasterCredential ? 'super_admin' : verified.credential?.directorLevel;
+      if (!annualPageAllowed({ roleId, directorLevel, permissions })) throw new Error('annual_permission_denied');
+      let allowedTherapistIds = roleId === 'therapist' ? new Set([accountId]) : null;
+      let profiles = [];
+      if (['manager','store'].includes(roleId)) {
+        const [org, accounts, delegationSnap, therapistSnap] = await Promise.all([
+          brandSetting(db,brandId,'org_structure').get(), brandSetting(db,brandId,'store_account_data').get(),
+          brandCollection(db,brandId,'management_delegations').where('status','in',['active','scheduled']).get(),
+          brandCollection(db,brandId,'therapists').get(),
+        ]);
+        if (!org.exists || !accounts.exists) throw new Error('scope_unavailable');
+        profiles = therapistSnap.docs.map(d=>({...d.data(),id:d.id}));
+        allowedTherapistIds = authorizedPeople({ roleId, accountId, actorName: verified.actorName, directorLevel, permissions, managers:org.data()?.managers, storeAccounts:normalizeStoreAccounts(accounts.data()), delegations:delegationSnap.docs.map(d=>normalizeComparableDelegation(d.data(),d.id)), therapists:profiles, today:new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(now()), normalizeStore:normalizeDelegationStoreCore, resolveDelegationStores });
+      }
+      if (['director','trainer'].includes(roleId)) {
+        const snap=await brandCollection(db,brandId,'therapists').get();
+        profiles=snap.docs.map(d=>({...d.data(),id:d.id}));
+      }
+      if (roleId === 'therapist') profiles=[{id:accountId,name:verified.actorName || ''}];
+      const start = `${body.year}-01-01`, end = `${body.year}-12-31`;
+      let query = brandCollection(db,brandId,'therapist_daily_reports').where('date','>=',start).where('date','<=',end);
+      if (roleId === 'therapist') query = query.where('therapistId','==',accountId);
+      const snapshot = await query.limit(20001).get();
+      if (snapshot.docs.length > 20000) throw new Error('annual_data_too_large');
+      const rows = buildTherapistAnnualAnalysis({ year:body.year, reports:snapshot.docs.map(d=>d.data()), roleId, accountId, allowedTherapistIds });
+      const candidates = new Map(rows.map(row=>[row.therapistId,{id:row.therapistId,name:row.therapistName}]));
+      profiles.filter(p=>p.id && (allowedTherapistIds === null || allowedTherapistIds.has(String(p.id)))).forEach(p=>{if(!candidates.has(String(p.id))) candidates.set(String(p.id),{id:String(p.id),name:String(p.name||'')});});
+      if(candidates.size>500) throw new Error('annual_scope_too_large');
+      const people=[...candidates.values()];
+      const targets = await Promise.all(people.map(person => brandCollection(db,brandId,'therapist_targets').doc(`${person.id}_${body.year}`).get()));
+      people.forEach((person,index) => {
+        const monthly = targets[index].exists ? targets[index].data()?.monthlyTargets || {} : {};
+        let row=rows.find(item=>item.therapistId===person.id);
+        if(!row && Object.values(monthly).some(value=>value!==null && value!==undefined && value!=='')) {
+          row={therapistId:person.id,therapistName:person.name,months:Array.from({length:12},(_,i)=>({month:i+1,revenue:0,reportCount:0})),totalRevenue:0};
+          rows.push(row);
+        }
+        if(!row) return;
+        row.months = row.months.map(month => {
+          const raw = monthly[String(month.month)];
+          const target = raw === undefined || raw === null || raw === '' ? null : Number(raw);
+          if (target !== null && (!Number.isFinite(target) || target < 0)) throw new Error('invalid_target');
+          return { ...month, target };
+        });
+      });
+      return res.status(200).json({ok:true,brandId,year:String(body.year),rows});
+    } catch (error) {
+      const code = String(error?.message || 'annual_read_failed');
+      return res.status(['identity_invalid','annual_permission_denied','scope_unavailable'].includes(code)?403:400).json({ok:false,code});
+    }
+  };
+}
+module.exports = { createTherapistAnnualHandler };
