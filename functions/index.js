@@ -195,6 +195,9 @@ exports.manageActivityPersonal = onRequest({ cors: true, timeoutSeconds: 20, mem
   serverTimestamp: () => PersonalFieldValue.serverTimestamp(),
 }));
 
+const { createTherapistAnnualHandler } = require('./therapistAnnualAuthority.cjs');
+exports.readTherapistAnnual = onRequest({ cors: true, timeoutSeconds: 30, memory: '256MiB' }, createTherapistAnnualHandler({ db, admin, requireAuth: requireFirebaseRequestAuth, validateClaims: validatePersonalClaims, verifyTrusted: verifyTrustedApplicationActor, verifyTherapist: verifyPersonalActivityActor, brandSetting: getDeviceSecurityBrandSettingDoc, brandCollection: getDeviceSecurityBrandCollection }));
+
 // ==========================================
 // ★ P0-FINAL-1D-A1：Administrative Settings Authority
 // security_config / feature_flags / kpi_targets / system_version 的 Browser writer 收斂至 Backend。

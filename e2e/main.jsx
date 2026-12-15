@@ -9,6 +9,22 @@ import { Sidebar, MobileTopNav } from "../src/components/Navigation";
 import { AsyncActionButton } from "../src/components/SharedUI";
 import SystemMonitor from "../src/components/SystemMonitor";
 import TherapistManagerView from "../src/components/TherapistManagerView";
+import TherapistAnnualPanel from "../src/components/TherapistAnnualPanel";
+import AnnualPage from "../src/components/AnnualPage";
+
+const AnnualPanelHarness = () => {
+  const params = new URLSearchParams(window.location.search);
+  const role = params.get('role') || 'therapist';
+  const value = params.get('milestone') === 'yes' ? 18000000 : 300;
+  const rows = [{therapistId:'a',therapistName:'測試管理師',totalRevenue:value,months:Array.from({length:12},(_,i)=>({month:i+1,revenue:i===0?value:0,reportCount:i===0?2:0,target:i===0?400:null}))}];
+  return <TherapistAnnualPanel rows={rows} year="2026" roleId={role} />;
+};
+
+const AnnualPageHarness = () => {
+  const rows = useMemo(() => [['a','測試管理師',300],['b','測試管理師乙',600],['c','測試管理師丙',900],['d','尚未回報管理師',0]].map(([therapistId,therapistName,revenue])=>({therapistId,therapistName,totalRevenue:revenue,months:Array.from({length:12},(_,i)=>({month:i+1,revenue:i===0?revenue:0,reportCount:i===0&&revenue>0?2:0,target:i===0?400:null}))})), []);
+  const value = useMemo(() => ({ userRole:'director',currentUser:{id:'d',name:'測試主管'},selectedYear:2026,currentBrand:{id:'cyj'},managers:{北區:['測試','示範'],南區:['體驗']},therapists:[{id:'a',store:'測試'},{id:'b',store:'示範'},{id:'c',store:'體驗'},{id:'d',store:'示範'}],managerOrder:['北區','南區'],budgets:{},annualAggregatedData:[],annualDashboardSummaries:[],annualSummaryStatusMap:{},annualMonthlyTargetSummaries:{},auditExclusions:[],systemExclusionState:{ready:true,brandId:'cyj',stores:[]},currentLifecycleMasterState:{ready:false,brandId:'cyj'},fmtMoney:n=>`$${Number(n||0).toLocaleString()}`,fmtNum:n=>String(n||0),showToast:()=>{},handleUpdateAuditExclusions:()=>{},readTherapistAnnual:async()=>rows }), [rows]);
+  return <AppContext.Provider value={value}><div className="min-h-screen bg-stone-50 p-5 sm:p-10"><div className="mb-4 rounded-xl bg-amber-50 px-4 py-2 text-sm text-amber-800">隔離測試畫面・所有數字為虛構資料</div><AnnualPage /></div></AppContext.Provider>;
+};
 
 const loginDirectory = {
   version: "application-login-directory-v1",
@@ -467,6 +483,8 @@ const Harness = () => {
   if (testCase === "trainer-therapist") return <TrainerTherapistHarness />;
   if (testCase === "security") return <SecurityHarness />;
   if (testCase === "health") return <HealthHarness />;
+  if (testCase === "annual-panel") return <AnnualPanelHarness />;
+  if (testCase === "annual-page") return <AnnualPageHarness />;
   return <LoginHarness />;
 };
 
