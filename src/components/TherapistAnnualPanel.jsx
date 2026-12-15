@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { BarChart, Bar, CartesianGrid, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts';
-import { Activity, Calendar, Filter, Target, Award } from 'lucide-react';
+import { Activity, Calendar, Filter, Target, Award, LoaderCircle } from 'lucide-react';
 import { normalizeStoreLifecycleCore } from '../utils/storeLifecycle';
 import SmartMonthPicker from './SmartMonthPicker';
 
@@ -32,7 +32,7 @@ export default function TherapistAnnualPanel({ rows = [], year, roleId, therapis
   const selectMonth = (index, value) => { const n = Number(String(value).slice(-2)); setRange(prev => index === 0 ? [n, Math.max(n,prev[1])] : [Math.min(n,prev[0]),n]); };
   return <div className="space-y-6 pb-12">
     <div className="flex items-center gap-3"><div className="p-3 bg-amber-100 text-amber-600 rounded-xl"><Calendar size={24}/></div><div><h1 className="text-2xl font-bold text-stone-800">管理師績效分析</h1><p className="text-xs text-stone-500 font-medium">{roleId === 'therapist' ? '我的年度業績' : '年度個人業績分析'}</p></div></div>
-    {loading ? <div role="status" className="bg-white rounded-2xl p-6 text-stone-500">年度資料讀取中…</div> : error ? <div role="alert" className="bg-white rounded-2xl p-6"><p>暫時無法讀取年度業績，請稍後再試。</p>{onRetry && <button className="text-amber-700 mt-2" onClick={onRetry}>重新讀取</button>}</div> : directory.length === 0 ? <div className="bg-white rounded-2xl p-6 text-stone-500">這個年度暫無可顯示的管理師業績。</div> : <>
+    {loading ? <div role="status" aria-live="polite" className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-stone-100 bg-white px-6 py-12 text-center shadow-sm"><span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-50 text-amber-500"><LoaderCircle size={25} aria-hidden="true" className="animate-spin motion-reduce:animate-none" /></span><div><p className="text-sm font-bold text-stone-700">年度資料讀取中</p><p className="mt-1 text-xs text-stone-400">正在為您整理業績，請稍候</p></div></div> : error ? <div role="alert" className="bg-white rounded-2xl p-6"><p>暫時無法讀取年度業績，請稍後再試。</p>{onRetry && <button className="text-amber-700 mt-2" onClick={onRetry}>重新讀取</button>}</div> : directory.length === 0 ? <div className="bg-white rounded-2xl p-6 text-stone-500">這個年度暫無可顯示的管理師業績。</div> : <>
       <div className="bg-white p-5 rounded-2xl border border-stone-100 shadow-sm space-y-4">
         {roleId !== 'therapist' && <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">{[
           {label:'區域',value:area,all:'全部區域',items:areas,onChange:value=>{setArea(value);setStore('');setSelected('');}},
