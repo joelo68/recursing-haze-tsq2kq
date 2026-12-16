@@ -1,0 +1,15 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const {buildMonthlyCandidate} = require('../functions/therapistAnnualSummary.cjs');
+const {verifyHistory,readAnnualWithFallback} = require('../functions/therapistAnnualSummaryGate.cjs');
+const reports=[{date:'2026-01-01',therapistId:'a',therapistName:'甲',storeName:'A',totalRevenue:100},{date:'2026-01-02',therapistId:'a',therapistName:'甲',storeName:'B',totalRevenue:200},{date:'2026-02-01',therapistId:'b',therapistName:'乙',totalRevenue:0}];
+const summaries=buildMonthlyCandidate({year:'2026',reports});
+const manifest={schema:'annual-monthly-v1',year:'2026',verified:true,sourceRevision:'v1',summaryCount:summaries.length,digest:verifyHistory({year:'2026',reports,summaries}).digest};
+const base={year:'2026',summaries,manifest,sourceRevision:'v1',trackingEnforced:true,roleId:'therapist',accountId:'a',allowedTherapistIds:null};
+test('完整歷史資料必須逐人逐月數字及筆數相同',()=>{assert.equal(verifyHistory({year:'2026',reports,summaries}).complete,true);assert.equal(verifyHistory({year:'2026',reports,summaries:summaries.slice(0,1)}).complete,false);assert.equal(verifyHistory({year:'2026',reports,summaries:[{...summaries[0],reportCount:1},summaries[1]]}).complete,false)});
+test('已核對且可靠版本相符才可讀摘要',async()=>{const got=await readAnnualWithFallback({...base,loadReports:()=>{throw Error('must not load')}});assert.equal(got.source,'summary');assert.equal(got.rows[0].totalRevenue,300)});
+test('補報後版本不同、缺版本、缺認證或摘要錯誤皆回退原始日報',async()=>{const later=[...reports,{date:'2026-01-03',therapistId:'a',therapistName:'甲',totalRevenue:50}];for(const change of [{sourceRevision:'v2'},{sourceRevision:''},{manifest:null},{summaries:[{...summaries[0],reportCount:undefined}]}]){const got=await readAnnualWithFallback({...base,...change,loadReports:()=>later});assert.equal(got.source,'reports');assert.equal(got.rows[0].totalRevenue,350)}});
+test('原始資料讀取失敗不可顯示零或舊摘要',async()=>{await assert.rejects(()=>readAnnualWithFallback({...base,sourceRevision:'v2',loadReports:()=>Promise.reject(Error('offline'))}),/offline/)});
+test('摘要筆數或內容被改動時回退',async()=>{for(const changed of [summaries.slice(0,1),[{...summaries[0],totalRevenue:1},summaries[1]]]){const got=await readAnnualWithFallback({...base,summaries:changed,loadReports:()=>reports});assert.equal(got.source,'reports');assert.equal(got.rows[0].totalRevenue,300)}});
+test('舊版寫入仍可繞過追蹤時，即使摘要存在也必須讀日報',async()=>{const late=[...reports,{date:'2026-01-05',therapistId:'a',totalRevenue:25}];const got=await readAnnualWithFallback({...base,trackingEnforced:false,loadReports:()=>late});assert.equal(got.source,'reports');assert.equal(got.rows[0].totalRevenue,325)});

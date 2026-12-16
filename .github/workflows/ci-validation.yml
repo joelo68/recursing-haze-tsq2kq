@@ -100,5 +100,8 @@ jobs:
       - name: Run all Firestore Rules emulator tests
         run: npm run ci:rules
 
+      - name: Run historical initialization emulator test
+        run: npx --yes firebase-tools@15.30.2 emulators:exec --project demo-drcyj-init --only firestore "node --test tests/therapistAnnualInitializerCli.emulator.cjs"
+
       - name: Run annual analysis authorization and data emulator test
-        run: npx --yes firebase-tools@15.30.2 emulators:exec --project demo-drcyj-activity-sales --only firestore,auth "node --test tests/therapistAnnualFirestoreEmulator.test.mjs tests/annualRewardFirestoreEmulator.emulator.cjs"
+        run: npx --yes firebase-tools@15.30.2 emulators:exec --project demo-drcyj-activity-sales --only firestore,auth "node --test tests/therapistAnnualFirestoreEmulator.test.mjs tests/annualRewardFirestoreEmulator.emulator.cjs tests/therapistAnnualDirtyRepair.emulator.cjs tests/therapistAnnualDirtyRoles.emulator.mjs tests/therapistAnnualReadEfficiency.emulator.cjs"

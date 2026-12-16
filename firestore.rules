@@ -492,6 +492,7 @@ service cloud.firestore {
     // 其他既有品牌資料維持原本登入後可讀寫；settings 整個 collection 由上方專用規則接管。
     match /brands/{brandId}/{collectionName}/{document=**} {
       allow read, write: if sameBrandIdentity(brandId)
+        && collectionName != 'settings'
         && collectionName != 'management_delegations'
         && collectionName != 'management_delegation_authority'
         && collectionName != 'org_structure_snapshots'
@@ -514,8 +515,9 @@ service cloud.firestore {
         && collectionName != 'current_store_month_reports'
         && collectionName != 'current_store_month_reports_status'
         && collectionName != 'daily_report_write_audits'
-        && collectionName != 'activity_sales'
-        && collectionName != 'settings';
+        && collectionName != 'therapist_annual_monthly_summaries'
+        && collectionName != 'therapist_annual_monthly_flags'
+        && collectionName != 'activity_sales';
     }
 
     // Store daily-report writer Phase A: private transactional audit is backend-only.
@@ -559,6 +561,8 @@ service cloud.firestore {
         && collectionName != 'current_store_month_reports'
         && collectionName != 'current_store_month_reports_status'
         && collectionName != 'daily_report_write_audits'
+        && collectionName != 'therapist_annual_monthly_summaries'
+        && collectionName != 'therapist_annual_monthly_flags'
         && collectionName != 'activity_sales'
         && collectionName != 'global_settings';
     }

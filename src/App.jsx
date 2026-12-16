@@ -5388,7 +5388,7 @@ export default function App() {
     if (!principal) throw new Error('登入身分尚未確認');
     const result = await callDeviceSecurityEndpoint(THERAPIST_ANNUAL_ENDPOINT, { brandId, year:String(year), actor:buildDeviceSecurityActor() });
     if (String(currentBrandIdRef.current || '').toLowerCase() !== brandId || activityPermissionPrincipalKey(applicationSessionIdentityRef.current || {}) !== principal || result.brandId !== brandId || result.year !== String(year)) throw new Error('資料來源已變更');
-    return result.rows;
+    return { rows:result.rows, monthStatuses:result.monthStatuses || null };
   }, [callDeviceSecurityEndpoint, currentBrandId, buildDeviceSecurityActor]);
 
 

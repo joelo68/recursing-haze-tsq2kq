@@ -1,5 +1,22 @@
 import { test, expect } from '@playwright/test';
 
+test('年度資料狀態依月份及篩選區間顯示，舊後端不假裝已核對', async ({page}) => {
+  await page.goto('/e2e/index.html?case=annual-panel&role=therapist&status=yes');
+  const status=page.getByRole('region',{name:'資料狀態'});
+  await expect(status).toContainText('部分月份正在整理');
+  await expect(status).toContainText('先顯示已回報的業績');
+  await expect(status.getByText('已整理並核對：')).toBeHidden();
+  await status.getByText('查看各月份').click();
+  await expect(status).toContainText('已整理並核對：1月');
+  await expect(status).toContainText('整理中，先顯示日報業績：2月');
+  await expect(status).toContainText('依日報計算：3月');
+  await expect(status).toContainText('本月日報：12月');
+  await page.getByRole('button',{name:'Q1'}).click();
+  await expect(status).not.toContainText('12月');
+  await page.goto('/e2e/index.html?case=annual-panel&role=therapist');
+  await expect(page.getByRole('region',{name:'資料狀態'})).toContainText('暫時無法確認資料狀態');
+});
+
 test('年度資料讀取時顯示清楚的載入動畫與提示', async ({page}) => {
   await page.goto('/e2e/index.html?case=annual-panel&loading=yes');
   const status = page.getByRole('status');

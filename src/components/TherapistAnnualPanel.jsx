@@ -1,11 +1,11 @@
 import React, { useMemo, useState } from 'react';
 import { BarChart, Bar, CartesianGrid, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts';
-import { Activity, Calendar, Filter, Target, Award, LoaderCircle } from 'lucide-react';
+import { Activity, Calendar, Filter, Target, Award, LoaderCircle, CheckCircle2, Clock3, ChevronDown } from 'lucide-react';
 import { normalizeStoreLifecycleCore } from '../utils/storeLifecycle';
 import SmartMonthPicker from './SmartMonthPicker';
 import AnnualRewardSettings from './AnnualRewardSettings';
 
-export default function TherapistAnnualPanel({ rows = [], year, roleId, therapists = [], managers = {}, loading = false, error = '', onRetry, reward = {loading:false,error:false,amounts:[13000000,18000000,21000000]}, canManageReward = false, onVerifyRewardKey, onSaveReward }) {
+export default function TherapistAnnualPanel({ rows = [], monthStatuses = null, year, roleId, therapists = [], managers = {}, loading = false, error = '', onRetry, reward = {loading:false,error:false,amounts:[13000000,18000000,21000000]}, canManageReward = false, onVerifyRewardKey, onSaveReward }) {
   const [selected, setSelected] = useState('');
   const [area, setArea] = useState('');
   const [store, setStore] = useState('');
@@ -31,9 +31,22 @@ export default function TherapistAnnualPanel({ rows = [], year, roleId, therapis
   const money = n => `$${Number(n || 0).toLocaleString('zh-TW')}`;
   const quarters = [{label:'整年度', start:1, end:12}, ...[1,2,3,4].map(q=>({label:`Q${q}`,start:(q-1)*3+1,end:q*3}))];
   const selectMonth = (index, value) => { const n = Number(String(value).slice(-2)); setRange(prev => index === 0 ? [n, Math.max(n,prev[1])] : [Math.min(n,prev[0]),n]); };
+  const visibleStatuses = Array.isArray(monthStatuses) ? monthStatuses.filter(item=>item.month>=range[0] && item.month<=range[1] && item.status!=='future') : null;
+  const groups = visibleStatuses ? [
+    {key:'pending',label:'整理中，先顯示日報業績'},
+    {key:'detail',label:'依日報計算'},
+    {key:'verified',label:'已整理並核對'},
+    {key:'current',label:'本月日報'},
+  ].map(group=>({...group,months:visibleStatuses.filter(item=>item.status===group.key).map(item=>item.month)})).filter(group=>group.months.length) : [];
+  const hasPending = groups.some(group=>group.key==='pending');
+  const hasHistory = visibleStatuses?.some(item=>item.status!=='current');
+  const allHistoryVerified = hasHistory && visibleStatuses.filter(item=>item.status!=='current').every(item=>item.status==='verified');
+  const statusTitle = !visibleStatuses ? '暫時無法確認資料狀態' : hasPending ? '部分月份正在整理' : !visibleStatuses.length ? '這段期間尚未開始' : allHistoryVerified ? '歷史資料已整理' : hasHistory ? '歷史業績已載入' : '本月業績已載入';
+  const statusDescription = !visibleStatuses ? '請稍後重新讀取資料。' : hasPending ? '先顯示已回報的業績，整理完成後可重新整理查看。' : !visibleStatuses.length ? '選擇其他月份即可查看業績。' : allHistoryVerified ? '已載入核對完成的歷史業績。' : '目前顯示已回報的業績。';
   return <div className="space-y-6 pb-12">
     <div className="flex items-center gap-3"><div className="p-3 bg-amber-100 text-amber-600 rounded-xl"><Calendar size={24}/></div><div><h1 className="text-2xl font-bold text-stone-800">管理師績效分析</h1><p className="text-xs text-stone-500 font-medium">{roleId === 'therapist' ? '我的年度業績' : '年度個人業績分析'}</p></div></div>
     {loading ? <div role="status" aria-live="polite" className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-stone-100 bg-white px-6 py-12 text-center shadow-sm"><span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-50 text-amber-500"><LoaderCircle size={25} aria-hidden="true" className="animate-spin motion-reduce:animate-none" /></span><div><p className="text-sm font-bold text-stone-700">年度資料讀取中</p><p className="mt-1 text-xs text-stone-400">正在為您整理業績，請稍候</p></div></div> : error ? <div role="alert" className="bg-white rounded-2xl p-6"><p>暫時無法讀取年度業績，請稍後再試。</p>{onRetry && <button className="text-amber-700 mt-2" onClick={onRetry}>重新讀取</button>}</div> : directory.length === 0 ? <div className="bg-white rounded-2xl p-6 text-stone-500">這個年度暫無可顯示的管理師業績。</div> : <>
+      <section aria-label="資料狀態" className="rounded-2xl border border-stone-100 bg-white px-5 py-4 shadow-sm"><div className="flex items-start gap-3"><span className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${hasPending || !visibleStatuses ? 'bg-amber-50 text-amber-600' : 'bg-emerald-50 text-emerald-600'}`}>{hasPending || !visibleStatuses ? <Clock3 size={19}/> : <CheckCircle2 size={19}/>}</span><div className="min-w-0 flex-1"><p className="text-sm font-bold text-stone-800">{statusTitle}</p><p className="mt-1 text-xs leading-relaxed text-stone-500">{statusDescription}</p>{groups.length>0 && <details className="group mt-2 text-xs text-stone-500"><summary className="inline-flex cursor-pointer list-none items-center gap-1 font-semibold text-amber-700">查看各月份 <ChevronDown size={14} className="transition-transform group-open:rotate-180"/></summary><div className="mt-3 space-y-1.5 border-t border-stone-100 pt-3">{groups.map(group=><p key={group.key}><span className="font-semibold text-stone-700">{group.label}：</span>{group.months.map(m=>`${m}月`).join('、')}</p>)}</div></details>}</div></div></section>
       <div className="bg-white p-5 rounded-2xl border border-stone-100 shadow-sm space-y-4">
         {roleId !== 'therapist' && <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">{[
           {label:'區域',value:area,all:'全部區域',items:areas,onChange:value=>{setArea(value);setStore('');setSelected('');}},
