@@ -13,6 +13,7 @@ import { ViewWrapper, Card, AsyncActionButton } from "./SharedUI";
 import SmartMonthPicker from "./SmartMonthPicker";
 import { filterSystemExcludedStoreKeys } from "../utils/systemExclusion.js";
 import { resolveKpiPresentationLabel } from "../utils/kpiPresentation.js";
+import { annualChallengeTarget, annualChallengeAchievement } from "../utils/annualChallengeTargets.js";
 import {
   buildAnnualFormalMonth,
   buildAnnualIntervalTotals,
@@ -308,6 +309,7 @@ const AnnualView = () => {
   }, [managers, managerOrder, availableStoresForFilter, cleanName, brandPrefix]);
 
   const availableStoresForDropdown = useMemo(() => {
+    if (userRole === 'store') return availableStoresForFilter;
     if (userRole === 'manager' && currentUser) {
          return groupedStoresForFilter[currentUser.name] || sortStoresByOrgOrder(managers, Object.values(groupedStoresForFilter).flat(), brandPrefix, managerOrder);
     }
@@ -315,7 +317,7 @@ const AnnualView = () => {
         return groupedStoresForFilter[selectedAnnualManager];
     }
     return sortStoresByOrgOrder(managers, Object.values(groupedStoresForFilter).flat(), brandPrefix, managerOrder);
-  }, [selectedAnnualManager, groupedStoresForFilter, userRole, currentUser, managers, brandPrefix, managerOrder]);
+  }, [selectedAnnualManager, groupedStoresForFilter, availableStoresForFilter, userRole, currentUser, managers, brandPrefix, managerOrder]);
 
   useEffect(() => {
     if (selectedAnnualStore && !availableStoresForFilter.includes(selectedAnnualStore)) {
@@ -976,6 +978,24 @@ const annualData = useMemo(() => {
       }
     });
 
+    // Reuse the same target authority and store scope as the base target.
+    statsMap.forEach((stat) => {
+      if (stat.preSystemSkip || stat.targetIncludedInTotals === false) return;
+      const yearMonth = `${stat.y}-${String(stat.m).padStart(2, "0")}`;
+      const scope = resolveAnnualLifecycleScopeForMonth(yearMonth);
+      if (!scope.ready || !scope.eligibleStoreKeys.length) return;
+      const summary = monthlyTargetSummaryByMonth[yearMonth];
+      const map = summary?.targets || summary?.storeTargets || summary?.data || {};
+      const byCore = new Map();
+      Object.entries(map).forEach(([key, row]) => {
+        const core = canonicalStoreName(row?.storeName || row?.store || row?.name || row?.displayName || key);
+        if (core && !byCore.has(core)) byCore.set(core, row);
+      });
+      const rows = scope.eligibleStoreKeys.map(core => byCore.get(core) || (stat.source !== "formal_summary" ? annualTargetFallbacks?.[yearMonth]?.[core] : null));
+      stat.challengeCash = annualChallengeTarget(rows, "cashTarget", "challengeCashTarget", stat.budget);
+      stat.challengeAccrual = annualChallengeTarget(rows, "accrualTarget", "challengeAccrualTarget", stat.accrualBudget);
+    });
+
     return {
       monthlyStats: statsMap,
       totals: buildAnnualIntervalTotals(statsMap),
@@ -1012,8 +1032,8 @@ const annualData = useMemo(() => {
   const currentViewLabel = useMemo(() => {
       if (selectedAnnualStore) return `${cleanName(selectedAnnualStore)}店`;
       if (selectedAnnualManager) return `${selectedAnnualManager}區`;
-      return "全區";
-  }, [selectedAnnualStore, selectedAnnualManager, cleanName]);
+      return userRole === "store" ? "管理門市" : "全區";
+  }, [selectedAnnualStore, selectedAnnualManager, cleanName, userRole]);
 
   const currentActiveStoresCount = useMemo(() => {
     const excluded = new Set([
@@ -1114,11 +1134,11 @@ const annualData = useMemo(() => {
            </div>
 
            {/* ★★★ 工具列：雙層聯動篩選器 & 快速區間 ★★★ */}
-           <div className="bg-white p-4 rounded-2xl border border-stone-100 shadow-sm flex flex-col xl:flex-row items-start xl:items-center gap-4 animate-in fade-in slide-in-from-bottom-4 duration-500">
+           <div data-testid="annual-store-filters" className="bg-white p-4 sm:p-5 rounded-2xl border border-stone-100 shadow-sm flex flex-wrap items-center gap-x-3 gap-y-3 animate-in fade-in slide-in-from-bottom-4 duration-500">
               
               {/* 單店篩選器 (安插在快速篩選左側) */}
-              {(userRole === 'director' || userRole === 'trainer' || userRole === 'manager') && (
-                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full xl:w-auto overflow-x-auto no-scrollbar">
+              {(userRole === 'director' || userRole === 'trainer' || userRole === 'manager' || userRole === 'store') && (
+                <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
                     
                     {(userRole === 'director' || userRole === 'trainer') && (
                         <select
@@ -1129,7 +1149,7 @@ const annualData = useMemo(() => {
                                 setSelectedAnnualManager(e.target.value);
                                 setSelectedAnnualStore(""); 
                             }}
-                            className="px-3 py-2 border border-stone-200 rounded-xl text-sm font-bold text-stone-600 outline-none focus:border-amber-400 bg-stone-50 shadow-sm cursor-pointer disabled:cursor-wait disabled:text-stone-400 disabled:bg-stone-100 min-w-[120px] hover:border-stone-300 transition-colors"
+                            className="px-3 py-2 border border-stone-200 rounded-xl text-sm font-bold text-stone-600 outline-none focus:border-amber-400 bg-stone-50 shadow-sm cursor-pointer disabled:cursor-wait disabled:text-stone-400 disabled:bg-stone-100 w-full sm:w-[110px] sm:min-w-0 max-w-full hover:border-stone-300 transition-colors"
                         >
                         {annualStoreScopeReady ? (
                           <>
@@ -1150,16 +1170,16 @@ const annualData = useMemo(() => {
                             disabled={!annualStoreScopeReady}
                             aria-busy={!annualStoreScopeReady}
                         onChange={(e) => setSelectedAnnualStore(e.target.value)}
-                        className="px-3 py-2 border border-stone-200 rounded-xl text-sm font-bold text-stone-600 outline-none focus:border-amber-400 bg-stone-50 shadow-sm cursor-pointer disabled:cursor-wait disabled:text-stone-400 disabled:bg-stone-100 min-w-[140px] hover:border-stone-300 transition-colors"
+                        className="px-3 py-2 border border-stone-200 rounded-xl text-sm font-bold text-stone-600 outline-none focus:border-amber-400 bg-stone-50 shadow-sm cursor-pointer disabled:cursor-wait disabled:text-stone-400 disabled:bg-stone-100 w-full sm:w-[135px] sm:min-w-0 max-w-full hover:border-stone-300 transition-colors"
                     >
                         {annualStoreScopeReady ? (
                           <>
 
                         <option value="" className="font-bold text-stone-800">
-                            {selectedAnnualManager || userRole === 'manager' ? "全區店家" : "顯示全區"}
+                            {userRole === 'store' ? "全部管理門市" : selectedAnnualManager || userRole === 'manager' ? "全區店家" : "顯示全區"}
                         </option>
                         
-                        {(!selectedAnnualManager && userRole !== 'manager') ? (
+                        {(!selectedAnnualManager && userRole !== 'manager' && userRole !== 'store') ? (
                             Object.entries(groupedStoresForFilter).map(([mgrName, stores]) => (
                                 <optgroup key={mgrName} label={`${mgrName} 區`} className="font-bold text-stone-400 bg-white">
                                     {stores.map(s => (
@@ -1178,19 +1198,19 @@ const annualData = useMemo(() => {
                         )}
                         </select>
 
-                    <div className="hidden xl:block w-px h-6 bg-stone-200 mx-2"></div>
                 </div>
               )}
 
               {/* 快速篩選按鈕 */}
-              <div className="flex items-center gap-2 text-stone-600 font-bold text-sm whitespace-nowrap shrink-0">
-                <Filter size={18} className="text-amber-500"/>
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-2">
+              <div className="flex items-center gap-1.5 text-stone-600 font-semibold text-xs shrink-0">
+                <Filter size={15} className="text-amber-500"/>
                 <span>快速篩選：</span>
               </div>
-              <div className="flex flex-wrap gap-2">
+              <div className="flex flex-wrap gap-1">
                 <button 
                   onClick={() => handleQuarterClick('ALL')}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all border ${
+                  className={`px-2 py-1.5 rounded-lg text-xs font-bold transition-all border ${
                     activeQuarter === 'ALL' 
                       ? 'bg-stone-800 text-white border-stone-800' 
                       : 'bg-stone-50 text-stone-500 border-stone-200 hover:bg-stone-100'
@@ -1202,7 +1222,7 @@ const annualData = useMemo(() => {
                   <button
                     key={q}
                     onClick={() => handleQuarterClick(q)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all border ${
+                    className={`px-2 py-1.5 rounded-lg text-xs font-bold transition-all border ${
                       activeQuarter === q 
                         ? 'bg-amber-500 text-white border-amber-500 shadow-md shadow-amber-200' 
                         : 'bg-stone-50 text-stone-500 border-stone-200 hover:bg-stone-100'
@@ -1213,18 +1233,21 @@ const annualData = useMemo(() => {
                 ))}
               </div>
               
-              <div className="hidden xl:block w-px h-8 bg-stone-200 mx-2"></div>
+              </div>
               
-              <div className="flex items-center gap-2 text-stone-600 font-bold text-sm whitespace-nowrap xl:ml-0 shrink-0">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-2">
+              <div className="flex items-center gap-1.5 text-stone-600 font-semibold text-xs shrink-0">
                 <span>自訂區間：</span>
               </div>
-              <div className="flex w-full flex-col items-stretch gap-2 sm:flex-row sm:items-center md:w-auto">
+              <div className="flex flex-wrap items-center gap-2 min-w-0">
                 <SmartMonthPicker
                   value={startMonthStr}
                   onChange={setStartMonthStr}
                   minMonth={`${selectedYear}-01`}
                   maxMonth={`${selectedYear}-12`}
                   align="left"
+                  className="!w-auto"
+                  buttonClassName="!min-w-[112px] !px-2 !py-2 !gap-1 !text-xs"
                 />
                 <span className="hidden text-stone-400 sm:inline-flex"><ArrowRight size={16}/></span>
                 <SmartMonthPicker
@@ -1233,7 +1256,10 @@ const annualData = useMemo(() => {
                   minMonth={`${selectedYear}-01`}
                   maxMonth={`${selectedYear}-12`}
                   align="right"
+                  className="!w-auto"
+                  buttonClassName="!min-w-[112px] !px-2 !py-2 !gap-1 !text-xs"
                 />
+              </div>
               </div>
            </div>
         </div>
@@ -1356,19 +1382,21 @@ const annualData = useMemo(() => {
                           <span className="ml-2 px-2 py-0.5 rounded-full bg-amber-50 text-amber-600 text-[10px] font-bold">資料未完整</span>
                         )}
                       </td>
-                      <td className="py-4 text-right font-mono text-stone-400 text-xs">{displayAnnualMoney(stat.budget, stat.preSystemSkip, stat.performanceStatus, !annualTargetSummariesLoaded || !annualTargetFallbackReady)}</td>
+                      <td className="py-4 text-right text-xs"><div className="font-mono font-semibold text-stone-600">{displayAnnualMoney(stat.budget, stat.preSystemSkip, stat.performanceStatus, !annualTargetSummariesLoaded || !annualTargetFallbackReady)}</div>{!intervalTargetPending && stat.challengeCash != null && <div className="mt-1.5 inline-flex items-center justify-end gap-1.5 text-amber-700"><span className="rounded bg-amber-50 px-1.5 py-0.5 font-sans text-[10px] font-bold" aria-label="挑戰目標" title="挑戰目標">★</span><span className="font-mono font-semibold">{fmtMoney(stat.challengeCash)}</span></div>}</td>
                       <td className="py-4 text-right font-mono text-stone-700 font-bold">{displayAnnualMoney(stat.cash, stat.preSystemSkip, stat.performanceStatus, isMonthActualPending(stat))}</td>
                       <td className="py-4 text-right font-bold">
-                         <span className={`px-2 py-1 rounded-md text-xs ${stat.achievement >= 100 ? 'bg-amber-100 text-amber-700' : 'bg-stone-100 text-stone-400'}`}>
+                         <span className={`inline-flex w-[4.5rem] justify-center px-2 py-1 rounded-md text-xs ${stat.achievement >= 100 ? 'bg-amber-100 text-amber-700' : 'bg-stone-100 text-stone-400'}`}>
                            {displayAnnualPercent(stat.achievement, stat.preSystemSkip, stat.performanceStatus, isMonthActualPending(stat) || !annualTargetSummariesLoaded || !annualTargetFallbackReady)}
                          </span>
+                         {!intervalTargetPending && stat.challengeCash != null && <div className="mt-1.5 flex items-center justify-end gap-1"><span className="text-[10px] text-amber-700" aria-label="挑戰達成率" title="挑戰達成率">★</span><span className="inline-flex w-[4.5rem] justify-center rounded-md bg-amber-50 px-2 py-1 text-xs text-amber-700">{displayAnnualPercent(annualChallengeAchievement(stat.cash, stat.challengeCash), stat.preSystemSkip, stat.performanceStatus, isMonthActualPending(stat))}</span></div>}
                       </td>
-                      <td className="py-4 text-right font-mono text-stone-400 text-xs pl-4 border-l border-dashed border-stone-100">{displayAnnualMoney(stat.accrualBudget, stat.preSystemSkip, stat.performanceStatus, !annualTargetSummariesLoaded || !annualTargetFallbackReady)}</td>
+                      <td className="py-4 text-right text-xs pl-4 border-l border-dashed border-stone-100"><div className="font-mono font-semibold text-stone-600">{displayAnnualMoney(stat.accrualBudget, stat.preSystemSkip, stat.performanceStatus, !annualTargetSummariesLoaded || !annualTargetFallbackReady)}</div>{!intervalTargetPending && stat.challengeAccrual != null && <div className="mt-1.5 inline-flex items-center justify-end gap-1.5 text-indigo-700"><span className="rounded bg-indigo-50 px-1.5 py-0.5 font-sans text-[10px] font-bold" aria-label="挑戰目標" title="挑戰目標">★</span><span className="font-mono font-semibold">{fmtMoney(stat.challengeAccrual)}</span></div>}</td>
                       <td className="py-4 text-right font-mono text-indigo-600 font-bold">{displayAnnualMoney(stat.accrual, stat.preSystemSkip, stat.performanceStatus, isMonthActualPending(stat))}</td>
                       <td className="py-4 text-right font-bold">
-                         <span className={`px-2 py-1 rounded-md text-xs ${stat.accrualAchievement >= 100 ? 'bg-indigo-100 text-indigo-700' : 'bg-stone-100 text-stone-400'}`}>
+                         <span className={`inline-flex w-[4.5rem] justify-center px-2 py-1 rounded-md text-xs ${stat.accrualAchievement >= 100 ? 'bg-indigo-100 text-indigo-700' : 'bg-stone-100 text-stone-400'}`}>
                            {displayAnnualPercent(stat.accrualAchievement, stat.preSystemSkip, stat.performanceStatus, isMonthActualPending(stat) || !annualTargetSummariesLoaded || !annualTargetFallbackReady)}
                          </span>
+                         {!intervalTargetPending && stat.challengeAccrual != null && <div className="mt-1.5 flex items-center justify-end gap-1"><span className="text-[10px] text-indigo-700" aria-label="挑戰達成率" title="挑戰達成率">★</span><span className="inline-flex w-[4.5rem] justify-center rounded-md bg-indigo-50 px-2 py-1 text-xs text-indigo-700">{displayAnnualPercent(annualChallengeAchievement(stat.accrual, stat.challengeAccrual), stat.preSystemSkip, stat.performanceStatus, isMonthActualPending(stat))}</span></div>}
                       </td>
                       <td className="py-4 text-right font-mono text-stone-600 pl-4 border-l border-dashed border-stone-100">{isMonthActualPending(stat) ? "同步中" : (Number.isFinite(Number(stat.traffic)) && stat.traffic !== null ? fmtNum(stat.traffic) : resolveKpiPresentationLabel({ status: stat.preSystemSkip ? "PRE_SYSTEM" : stat.performanceStatus, fallback: "尚無資料" }))}</td>
                     </tr>
