@@ -1,0 +1,24 @@
+'use strict';
+const test=require('node:test');const assert=require('node:assert/strict');const {randomUUID}=require('node:crypto');
+const admin=require('../functions/node_modules/firebase-admin');
+const {markChange,queueHistoricalMonths,rebuildMonth,readYear}=require('../functions/therapistAnnualDirtyRepair.cjs');
+if(!/^127\.0\.0\.1:\d+$/.test(process.env.FIRESTORE_EMULATOR_HOST||'')||process.env.GCLOUD_PROJECT!=='demo-drcyj-activity-sales')throw Error('local demo only');
+const app=admin.initializeApp({projectId:'demo-drcyj-activity-sales'},randomUUID()),db=app.firestore();
+const root=db.collection('annual_summary_isolated_test').doc(randomUUID()),reports=root.collection('reports'),flags=root.collection('flags'),summaries=root.collection('summaries');
+const flagRef=ym=>flags.doc(ym),summaryRef=ym=>summaries.doc(ym),now=Date.parse('2026-12-10T00:00:00Z');
+const read=(roleId='therapist',allowedTherapistIds=null)=>readYear({year:'2026',currentMonth:'2026-12',flagRef,summaryRef,reports,roleId,accountId:roleId==='therapist'?'a':'manager',allowedTherapistIds});
+test('歷史舊版補報觸發標記、暫用明細、等待及重建後讀月彙整',async()=>{try{
+ const a={date:'2026-10-01',therapistId:'a',therapistName:'甲',storeName:'A',totalRevenue:100},b={date:'2026-10-02',therapistId:'a',therapistName:'甲',storeName:'B',totalRevenue:200},other={date:'2026-10-03',therapistId:'b',therapistName:'乙',totalRevenue:900};
+ await Promise.all([reports.doc('a').set(a),reports.doc('b').set(b),reports.doc('other').set(other),reports.doc('slash').set({date:'2026/10/05',therapistId:'a',therapistName:'甲',totalRevenue:25})]);
+ const initial=await queueHistoricalMonths({db,year:'2026',currentMonth:'2026-12',flagRef,reports,now});assert.deepEqual(initial.queued,['2026-10']);const token=(await flagRef('2026-10').get()).data().revision;
+ const repeat=await queueHistoricalMonths({db,year:'2026',currentMonth:'2026-12',flagRef,reports,now});assert.deepEqual(repeat.queued,[]);assert.equal((await flagRef('2026-10').get()).data().revision,token);
+ await markChange({after:a,currentMonth:'2026-12',flagRef,now});let observed=await read();assert.equal(observed[0].totalRevenue,325);assert.equal(observed.monthStatuses[9].status,'pending');assert.equal(observed.monthStatuses[0].status,'detail');assert.equal(observed.monthStatuses[11].status,'current');
+ assert.equal((await rebuildMonth({db,yearMonth:'2026-10',flagRef:flagRef('2026-10'),summaryRef:summaryRef('2026-10'),reports,now:now+59999})).skipped,true);
+ assert.equal((await rebuildMonth({db,yearMonth:'2026-10',flagRef:flagRef('2026-10'),summaryRef:summaryRef('2026-10'),reports,now:now+60000})).verified,true);
+ observed=await read();assert.equal(observed[0].totalRevenue,325);assert.equal(observed.monthStatuses[9].status,'verified');assert.deepEqual((await read('manager',new Set(['a']))).map(x=>x.therapistId),['a']);assert.equal((await read('manager',new Set(['a'])))[0].totalRevenue,325);
+ const late={date:'2026-10-04',therapistId:'a',therapistName:'甲',storeName:'A',totalRevenue:50};
+ await reports.doc('legacy').set(late);await markChange({after:late,currentMonth:'2026-12',flagRef,now:now+61000});
+ assert.equal((await read())[0].totalRevenue,375);
+ assert.equal((await read('manager',new Set(['a'])))[0].totalRevenue,375);
+ await rebuildMonth({db,yearMonth:'2026-10',flagRef:flagRef('2026-10'),summaryRef:summaryRef('2026-10'),reports,now:now+121000});assert.equal((await read())[0].totalRevenue,375);
+ }finally{for(const c of [reports,flags,summaries]){const snap=await c.get();await Promise.all(snap.docs.map(d=>d.ref.delete()))}await app.delete()}});

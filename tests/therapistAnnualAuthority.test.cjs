@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createTherapistAnnualHandler } = require('../functions/therapistAnnualAuthority.cjs');
 const records = [{date:'2026-01-03',therapistId:'a',therapistName:'甲',totalRevenue:100},{date:'2026-02-03',therapistId:'b',therapistName:'乙',totalRevenue:200},{date:'2025-01-03',therapistId:'a',therapistName:'甲',totalRevenue:900}];
-function harness({role='therapist', account='a', page=true, trusted=true, brand='cyj', noReports=false}={}) {
+function harness({role='therapist', account='a', page=true, trusted=true, brand='cyj', noReports=false, annualSummaryReader}={}) {
  const decoded={brandId:brand,roleId:role,accountId:account,drcyjIdentity:true};
  const settings={permissions:{therapist:page?['annual']:[],manager:['annual']},org_structure:{managers:{北:['A']}},store_account_data:{accounts:[]}};
  const collection=(db,brandId,name)=>({
@@ -10,7 +10,7 @@ function harness({role='therapist', account='a', page=true, trusted=true, brand=
    where(field,op,value){ let filters=[[field,op,value]]; const q={where(f,o,v){filters.push([f,o,v]);return q},limit(){return q},async get(){if(name==='therapist_daily_reports' && filters.some(([f])=>f==='therapistId') && filters.some(([f])=>f==='date')) throw Error('missing_composite_index');return {docs:(name==='therapist_daily_reports'&&!noReports?records:[]).filter(r=>filters.every(([f,o,v])=>o==='=='?r[f]===v:o==='>='?r[f]>=v:o==='<='?r[f]<=v:true)).map(r=>({data:()=>r}))}}};return q;},
    async get(){return {docs:[]}}
  });
- const handler=createTherapistAnnualHandler({db:{},admin:{},requireAuth:async()=>({ok:true,decoded}),validateClaims:()=>({ok:true,mode:'application_identity'}),verifyTrusted:async()=>({ok:trusted,actorRole:role,actorAccountId:account,actorName:account,credential:{directorLevel:'super_admin'}}),verifyTherapist:async()=>({ok:trusted,actorRole:role,actorAccountId:account,actorName:account}),brandSetting:(db,b,id)=>({get:async()=>({exists:!!settings[id],data:()=>settings[id]})}),brandCollection:collection});
+ const handler=createTherapistAnnualHandler({db:{},admin:{},requireAuth:async()=>({ok:true,decoded}),validateClaims:()=>({ok:true,mode:'application_identity'}),verifyTrusted:async()=>({ok:trusted,actorRole:role,actorAccountId:account,actorName:account,credential:{directorLevel:'super_admin'}}),verifyTherapist:async()=>({ok:trusted,actorRole:role,actorAccountId:account,actorName:account}),brandSetting:(db,b,id)=>({get:async()=>({exists:!!settings[id],data:()=>settings[id]})}),brandCollection:collection,annualSummaryReader});
  const call=async body=>{let status;const res={status(x){status=x;return this},json(json){return {status,json}}};return handler({method:'POST',body:{brandId:'cyj',year:'2026',actor:{},...body}},res)};
  return {call};
 }
@@ -32,3 +32,15 @@ test('主管實際讀取僅回傳所屬人員，仍包含其跨店業績',async(
 test('有效委派開放人員，過期或未授權不得讀取',async()=>{const delegation={id:'d',delegateRole:'manager',delegateId:'北',principalRole:'manager',principalName:'南',scopeMode:'selected_stores',storeNames:['B'],status:'active',startDate:'2026-12-01',endDate:'2026-12-31',permissions:{viewOperations:true}};const yes=await managerHarness({delegations:[delegation]})();assert.deepEqual(yes.data.rows.map(x=>x.therapistId),['a','b']);const no=await managerHarness({delegations:[{...delegation,endDate:'2026-12-14'}]})();assert.deepEqual(no.data.rows.map(x=>x.therapistId),['a']);assert.equal((await managerHarness({permission:false})()).status,403);});
 test('有目標但沒有日報的人員仍顯示，範圍外人員不顯示',async()=>{const r=await managerHarness({targetOnly:true})();assert.equal(r.status,200);assert.deepEqual(r.data.rows.map(x=>x.therapistId),['a','c']);const person=r.data.rows[1];assert.equal(person.therapistName,'丙');assert.equal(person.months[0].target,500);assert.equal(person.months[0].reportCount,0);});
 test('管理師本人有目標但沒有日報仍顯示',async()=>{const r=await harness({account:'a',noReports:true}).call();assert.equal(r.status,200);assert.equal(r.json.rows[0].months[0].target,400);assert.equal(r.json.rows[0].months[0].reportCount,0);});
+
+test('隔離候選摘要透過原有後端授權及目標組裝，過期或讀取失敗時回退',async()=>{
+ const {buildMonthlyCandidate}=require('../functions/therapistAnnualSummary.cjs');
+ const {verifyHistory}=require('../functions/therapistAnnualSummaryGate.cjs');
+ const summaries=buildMonthlyCandidate({year:'2026',reports:records});
+ const verified=verifyHistory({year:'2026',reports:records,summaries});
+ const manifest={year:'2026',schema:'annual-monthly-v1',verified:true,sourceRevision:'r1',summaryCount:summaries.length,digest:verified.digest};
+ const valid=await harness({annualSummaryReader:async()=>({summaries,manifest,sourceRevision:'r1',trackingEnforced:true})}).call();
+ assert.equal(valid.status,200);assert.deepEqual(valid.json.rows.map(r=>r.therapistId),['a']);assert.equal(valid.json.rows[0].totalRevenue,100);assert.equal(valid.json.rows[0].months[0].target,400);
+ for(const read of [async()=>({summaries,manifest,sourceRevision:'r2'}),async()=>{throw Error('offline')}]) {const r=await harness({annualSummaryReader:read}).call();assert.equal(r.status,200);assert.equal(r.json.rows[0].totalRevenue,100);assert.equal(r.json.rows[0].months[0].target,400)}
+ assert.equal((await harness({page:false,annualSummaryReader:async()=>({summaries,manifest,sourceRevision:'r1'})}).call()).status,403);
+});

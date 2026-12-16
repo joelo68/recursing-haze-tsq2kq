@@ -196,7 +196,25 @@ exports.manageActivityPersonal = onRequest({ cors: true, timeoutSeconds: 20, mem
 }));
 
 const { createTherapistAnnualHandler } = require('./therapistAnnualAuthority.cjs');
-exports.readTherapistAnnual = onRequest({ cors: true, timeoutSeconds: 30, memory: '256MiB' }, createTherapistAnnualHandler({ db, admin, requireAuth: requireFirebaseRequestAuth, validateClaims: validatePersonalClaims, verifyTrusted: verifyTrustedApplicationActor, verifyTherapist: verifyPersonalActivityActor, brandSetting: getDeviceSecurityBrandSettingDoc, brandCollection: getDeviceSecurityBrandCollection }));
+const therapistAnnualDirtyRepair = require('./therapistAnnualDirtyRepair.cjs');
+const therapistAnnualMonthNow = () => new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()).slice(0,7);
+const therapistAnnualRefs = brandId => ({
+  reports:getSummaryCollection(brandId,'therapist_daily_reports'),
+  flagRef:ym=>getSummaryCollection(brandId,'therapist_annual_monthly_flags').doc(ym),
+  summaryRef:ym=>getSummaryCollection(brandId,'therapist_annual_monthly_summaries').doc(ym),
+});
+exports.readTherapistAnnual = onRequest({ cors: true, timeoutSeconds: 30, memory: '256MiB' }, createTherapistAnnualHandler({ db, admin, requireAuth: requireFirebaseRequestAuth, validateClaims: validatePersonalClaims, verifyTrusted: verifyTrustedApplicationActor, verifyTherapist: verifyPersonalActivityActor, brandSetting: getDeviceSecurityBrandSettingDoc, brandCollection: getDeviceSecurityBrandCollection,
+  annualMonthlyReader:({brandId,...args})=>therapistAnnualDirtyRepair.readYear({...args,...therapistAnnualRefs(brandId),currentMonth:therapistAnnualMonthNow()}),
+}));
+const markTherapistAnnualDirty=(change,brandId)=>therapistAnnualDirtyRepair.markChange({before:change.before.exists?change.before.data():null,after:change.after.exists?change.after.data():null,currentMonth:therapistAnnualMonthNow(),flagRef:therapistAnnualRefs(brandId).flagRef});
+exports.markLegacyTherapistAnnualDirty=functions.firestore.document('artifacts/{appId}/public/data/therapist_daily_reports/{reportId}').onWrite((change,context)=>context.params.appId==='default-app-id'?markTherapistAnnualDirty(change,'cyj'):null);
+exports.markBrandTherapistAnnualDirty=functions.firestore.document('brands/{brandId}/therapist_daily_reports/{reportId}').onWrite((change,context)=>markTherapistAnnualDirty(change,context.params.brandId));
+exports.repairTherapistAnnualMonthly=onSchedule({schedule:'every 5 minutes',timeZone:'Asia/Taipei',timeoutSeconds:540,memory:'512MiB'},async()=>{
+ for(const brandId of ['cyj','anniu','yibo']){
+  const refs=therapistAnnualRefs(brandId);const snapshot=await getSummaryCollection(brandId,'therapist_annual_monthly_flags').where('dirty','==',true).limit(100).get();
+  for(const doc of snapshot.docs){try{await therapistAnnualDirtyRepair.rebuildMonth({db,yearMonth:doc.id,flagRef:doc.ref,summaryRef:refs.summaryRef(doc.id),reports:refs.reports})}catch(error){console.error('管理師月彙整重建失敗',brandId,doc.id,error.message)}}
+ }
+});
 const { createRewardThresholdHandler } = require('./annualRewardThresholds.cjs');
 const { annualPageAllowed } = require('./therapistAnnualScope.cjs');
 const { assertMasterManagementKey } = require('./accountAuthority');

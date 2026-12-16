@@ -1,9 +1,9 @@
 'use strict';
 const { annualPageAllowed, authorizedPeople } = require('./therapistAnnualScope.cjs');
-const { buildTherapistAnnualAnalysis } = require('./therapistAnnualAnalysis.cjs');
+const { readAnnualWithFallback } = require('./therapistAnnualSummaryGate.cjs');
 const { normalizeDelegationStoreCore, normalizeComparableDelegation, normalizeStoreAccounts, resolveDelegationStores } = require('./managementDelegationAuthority');
 
-function createTherapistAnnualHandler({ db, admin, requireAuth, validateClaims, verifyTrusted, verifyTherapist, brandSetting, brandCollection, now = () => new Date() }) {
+function createTherapistAnnualHandler({ db, admin, requireAuth, validateClaims, verifyTrusted, verifyTherapist, brandSetting, brandCollection, annualSummaryReader, annualMonthlyReader, now = () => new Date() }) {
   return async (req, res) => {
     if (req.method !== 'POST') return res.status(405).json({ ok:false, code:'method_not_allowed' });
     try {
@@ -44,9 +44,21 @@ function createTherapistAnnualHandler({ db, admin, requireAuth, validateClaims, 
       const query = roleId === 'therapist'
         ? reports.where('therapistId','==',accountId)
         : reports.where('date','>=',start).where('date','<=',end);
-      const snapshot = await query.limit(20001).get();
-      if (snapshot.docs.length > 20000) throw new Error('annual_data_too_large');
-      const rows = buildTherapistAnnualAnalysis({ year:body.year, reports:snapshot.docs.map(d=>d.data()), roleId, accountId, allowedTherapistIds });
+      const loadReports = async () => {
+        const snapshot = await query.limit(20001).get();
+        if (snapshot.docs.length > 20000) throw new Error('annual_data_too_large');
+        return snapshot.docs.map(d=>d.data());
+      };
+      let bundle = null;
+      // A reader is deliberately not enabled until the source revision is
+      // atomically tied to all report writers and historic coverage is proven.
+      if (typeof annualSummaryReader === 'function') {
+        try { bundle = await annualSummaryReader({db, brandId, year:String(body.year)}); } catch (_) { bundle = null; }
+      }
+      const result = typeof annualMonthlyReader === 'function'
+        ? {rows:await annualMonthlyReader({db,brandId,year:String(body.year),roleId,accountId,allowedTherapistIds})}
+        : await readAnnualWithFallback({year:body.year, roleId, accountId, allowedTherapistIds, loadReports, summaries:bundle?.summaries, manifest:bundle?.manifest, sourceRevision:bundle?.sourceRevision, trackingEnforced:bundle?.trackingEnforced});
+      const rows = result.rows;
       const candidates = new Map(rows.map(row=>[row.therapistId,{id:row.therapistId,name:row.therapistName}]));
       profiles.filter(p=>p.id && (allowedTherapistIds === null || allowedTherapistIds.has(String(p.id)))).forEach(p=>{if(!candidates.has(String(p.id))) candidates.set(String(p.id),{id:String(p.id),name:String(p.name||'')});});
       if(candidates.size>500) throw new Error('annual_scope_too_large');
@@ -67,7 +79,7 @@ function createTherapistAnnualHandler({ db, admin, requireAuth, validateClaims, 
           return { ...month, target };
         });
       });
-      return res.status(200).json({ok:true,brandId,year:String(body.year),rows});
+      return res.status(200).json({ok:true,brandId,year:String(body.year),rows,monthStatuses:Array.isArray(rows.monthStatuses)?rows.monthStatuses:null});
     } catch (error) {
       const code = String(error?.message || 'annual_read_failed');
       return res.status(['identity_invalid','annual_permission_denied','scope_unavailable'].includes(code)?403:400).json({ok:false,code});
