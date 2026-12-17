@@ -46,6 +46,17 @@ test('年度資料狀態依月份及篩選區間顯示，舊後端不假裝已�
   await expect(page.getByRole('region',{name:'資料狀態'})).toContainText('暫時無法確認資料狀態');
 });
 
+test('已核對與日報暫代均精簡顯示，且不誤標資料狀態', async ({page}) => {
+  for (const [mode,title] of [['verified','歷史資料已核對'],['detail','歷史業績已載入']]) {
+    await page.goto(`/e2e/index.html?case=annual-panel&role=therapist&status=${mode}`);
+    const status=page.getByRole('region',{name:'資料狀態'});
+    await expect(status).toContainText(title);
+    await expect(status).not.toContainText('目前顯示已回報的業績');
+    await status.getByText('查看月份').click();
+    await expect(status).toContainText(mode==='verified'?'已整理並核對：1月':'依日報計算：1月');
+  }
+});
+
 test('年度資料讀取時顯示清楚的載入動畫與提示', async ({page}) => {
   await page.goto('/e2e/index.html?case=annual-panel&loading=yes');
   const status = page.getByRole('status');
