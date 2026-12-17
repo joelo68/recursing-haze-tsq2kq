@@ -52,7 +52,7 @@ export default function TherapistAnnualPanel({ rows = [], monthStatuses = null, 
   const hasHistory = visibleStatuses?.some(item=>item.status!=='current');
   const allHistoryVerified = hasHistory && visibleStatuses.filter(item=>item.status!=='current').every(item=>item.status==='verified');
   const statusTitle = !visibleStatuses ? '暫時無法確認資料狀態' : hasPending ? '部分月份正在整理' : !visibleStatuses.length ? '這段期間尚未開始' : allHistoryVerified ? '歷史資料已核對' : hasHistory ? '歷史業績已載入' : '本月業績已載入';
-  const statusDescription = !visibleStatuses ? '請稍後重新讀取資料。' : hasPending ? '先顯示已回報的業績，整理完成後可重新整理查看。' : !visibleStatuses.length ? '選擇其他月份即可查看業績。' : allHistoryVerified ? '' : '目前顯示已回報的業績。';
+  const statusDescription = !visibleStatuses ? '請稍後重新讀取資料。' : hasPending ? '先顯示已回報的業績，整理完成後可重新整理查看。' : !visibleStatuses.length ? '選擇其他月份即可查看業績。' : '';
   return <div className="space-y-6 pb-12">
     <div className="flex flex-wrap items-center gap-x-6 gap-y-3"><div className="flex items-center gap-3"><div className="p-3 bg-amber-100 text-amber-600 rounded-xl"><Calendar size={24}/></div><div><h1 className="text-2xl font-bold text-stone-800">管理師績效分析</h1><p className="text-xs text-stone-500 font-medium">{roleId === 'therapist' ? '我的年度業績' : '年度個人業績分析'}</p></div></div>
       {!loading && !error && directory.length > 0 && (<section aria-label="資料狀態" className="w-fit max-w-full rounded-2xl border border-stone-100 bg-white px-3 py-2 shadow-sm">
