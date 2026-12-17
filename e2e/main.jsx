@@ -18,7 +18,8 @@ const AnnualPanelHarness = () => {
   const value = params.get('milestone') === 'yes' ? 18000000 : 300;
   const rows = [{therapistId:'a',therapistName:'測試管理師',totalRevenue:value,months:Array.from({length:12},(_,i)=>({month:i+1,revenue:i===0?value:0,reportCount:i===0?2:0,target:i===0?400:null}))}];
   const monthStatuses = params.get('status') === 'yes' ? Array.from({length:12},(_,i)=>({month:i+1,status:i===0?'verified':i===1?'pending':i===2?'detail':i===11?'current':'future'})) : null;
-  return <TherapistAnnualPanel rows={rows} monthStatuses={monthStatuses} year="2026" roleId={role} loading={params.get('loading') === 'yes'} />;
+  const readRanking = params.get('ranking') === 'yes' ? async (_year,start,end) => role === 'therapist' ? {count:3,ownRank:start===1 && end===12?2:1} : {count:3,entries:[{therapistId:'a',therapistName:'測試管理師',store:'示範店',revenue:300,rank:2}]} : undefined;
+  return <TherapistAnnualPanel rows={rows} monthStatuses={monthStatuses} year="2026" roleId={role} brandName={params.get('brand') || undefined} readRanking={readRanking} loading={params.get('loading') === 'yes'} />;
 };
 
 const AnnualRewardHarness = () => {
