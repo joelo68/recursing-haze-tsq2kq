@@ -1,6 +1,7 @@
 'use strict';
 const { annualPageAllowed, authorizedPeople } = require('./therapistAnnualScope.cjs');
 const { readAnnualWithFallback } = require('./therapistAnnualSummaryGate.cjs');
+const { buildRanking } = require('./therapistRanking.cjs');
 const { normalizeDelegationStoreCore, normalizeComparableDelegation, normalizeStoreAccounts, resolveDelegationStores } = require('./managementDelegationAuthority');
 
 function createTherapistAnnualHandler({ db, admin, requireAuth, validateClaims, verifyTrusted, verifyTherapist, brandSetting, brandCollection, annualSummaryReader, annualMonthlyReader, now = () => new Date() }) {
@@ -8,7 +9,9 @@ function createTherapistAnnualHandler({ db, admin, requireAuth, validateClaims, 
     if (req.method !== 'POST') return res.status(405).json({ ok:false, code:'method_not_allowed' });
     try {
       const body = req.body || {};
-      if (Object.keys(body).some(k => !['brandId','year','actor'].includes(k)) || !/^\d{4}$/.test(String(body.year))) throw new Error('invalid_request');
+      if (Object.keys(body).some(k => !['brandId','year','actor','ranking'].includes(k)) || !/^\d{4}$/.test(String(body.year))) throw new Error('invalid_request');
+      if (body.ranking !== undefined && (!body.ranking || typeof body.ranking !== 'object' || Array.isArray(body.ranking) || Object.keys(body.ranking).some(k=>!['startMonth','endMonth'].includes(k)))) throw new Error('invalid_request');
+      if (body.ranking !== undefined && (!Number.isInteger(body.ranking.startMonth) || !Number.isInteger(body.ranking.endMonth) || body.ranking.startMonth < 1 || body.ranking.endMonth > 12 || body.ranking.startMonth > body.ranking.endMonth)) throw new Error('invalid_period');
       const auth = await requireAuth(req, admin);
       const identity = auth?.decoded || {};
       const { brandId, roleId, accountId } = identity;
@@ -37,6 +40,16 @@ function createTherapistAnnualHandler({ db, admin, requireAuth, validateClaims, 
         profiles=snap.docs.map(d=>({...d.data(),id:d.id}));
       }
       if (roleId === 'therapist') profiles=[{id:accountId,name:verified.actorName || ''}];
+      if (body.ranking !== undefined) {
+        if (typeof annualMonthlyReader !== 'function') throw new Error('ranking_unavailable');
+        const allRows = await annualMonthlyReader({db,brandId,year:String(body.year),roleId:'director',accountId,allowedTherapistIds:null});
+        const ranking = buildRanking({rows:allRows,startMonth:body.ranking.startMonth,endMonth:body.ranking.endMonth,roleId,accountId,allowedTherapistIds});
+        if (ranking.entries) ranking.entries = ranking.entries.map(entry=>{
+          const profile=profiles.find(p=>String(p.id)===entry.therapistId);
+          return {...entry,store:String(profile?.store || profile?.storeName || profile?.primaryStore || '')};
+        });
+        return res.status(200).json({ok:true,brandId,year:String(body.year),startMonth:body.ranking.startMonth,endMonth:body.ranking.endMonth,ranking});
+      }
       const start = `${body.year}-01-01`, end = `${body.year}-12-31`;
       const reports = brandCollection(db,brandId,'therapist_daily_reports');
       // The personal lookup uses the existing single-field index. The annual

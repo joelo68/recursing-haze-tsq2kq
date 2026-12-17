@@ -1,6 +1,6 @@
 // src/config/firebase.js
 import { initializeApp } from "firebase/app";
-import { connectAuthEmulator, getAuth } from "firebase/auth";
+import { connectAuthEmulator, initializeAuth, getAuth, browserSessionPersistence, inMemoryPersistence } from "firebase/auth";
 import { connectFirestoreEmulator, getFirestore, initializeFirestore } from "firebase/firestore";
 import { shouldForceFirestoreLongPollingForCurrentBrowser } from "../utils/firestoreTransport";
 
@@ -42,7 +42,17 @@ const firebaseConfig = isLocalEmulatorMode
     : originalConfig;
 
 const app = initializeApp(firebaseConfig);
-const auth = getAuth(app);
+const canNotifyOtherTabs = (() => {
+  try { const probe = new BroadcastChannel("drcyj.logout.probe"); probe.close(); return true; } catch { /* Try storage events below. */ }
+  try {
+    const key = "drcyj.logout.storage-probe";
+    localStorage.setItem(key, "1");
+    localStorage.removeItem(key);
+    return true;
+  } catch { return false; }
+})();
+// Keep shared Firebase persistence when cross-tab logout notification is not available.
+const auth = canNotifyOtherTabs ? initializeAuth(app, { persistence: [browserSessionPersistence, inMemoryPersistence] }) : getAuth(app);
 const forceLongPolling = shouldForceFirestoreLongPollingForCurrentBrowser();
 const db = forceLongPolling
   ? initializeFirestore(app, {

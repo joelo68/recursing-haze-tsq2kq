@@ -1,5 +1,34 @@
 import { test, expect } from '@playwright/test';
 
+for (const brand of ['安妞','伊啵','CYJ']) test(`排名卡與排行榜顯示 ${brand}`, async ({page})=>{
+  await page.goto(`/e2e/index.html?case=annual-panel&role=manager&ranking=yes&brand=${encodeURIComponent(brand)}`);
+  await page.getByLabel('選擇管理師').selectOption('a');
+  await expect(page.getByLabel(`${brand}排名`)).toContainText(`${brand} 排名`);
+  await expect(page.getByLabel(`${brand}排名`)).toContainText(`依${brand}及所選期間計算`);
+  await page.getByRole('button',{name:'查看排行榜'}).click();
+  await expect(page.getByRole('dialog',{name:`${brand}業績排行榜`})).toContainText(`${brand}共 3 人`);
+});
+
+test('管理師僅顯示自己名次，切換期間更新且沒有排行榜按鈕', async ({page})=>{
+  await page.goto('/e2e/index.html?case=annual-panel&role=therapist&ranking=yes');
+  await expect(page.getByLabel('體系排名')).toContainText('第 2 名／共 3 人');
+  await expect(page.getByRole('button',{name:'查看排行榜'})).toHaveCount(0);
+  await page.getByRole('button',{name:'Q1'}).click();
+  await expect(page.getByLabel('體系排名')).toContainText('2026 年 1～3 月');
+  await expect(page.getByLabel('體系排名')).toContainText('第 1 名／共 3 人');
+});
+test('主管可搜尋其權限內的排行榜', async ({page})=>{
+  await page.goto('/e2e/index.html?case=annual-panel&role=manager&ranking=yes');
+  await page.getByLabel('選擇管理師').selectOption('a');
+  await page.getByRole('button',{name:'查看排行榜'}).click();
+  const dialog=page.getByRole('dialog',{name:'體系業績排行榜'});
+  await expect(dialog).toContainText('測試管理師');
+  await dialog.getByLabel('搜尋管理師').fill('不存在');
+  await expect(dialog).not.toContainText('測試管理師');
+  await dialog.getByRole('button',{name:'關閉排行榜'}).click();
+  await expect(dialog).toHaveCount(0);
+});
+
 test('年度資料狀態依月份及篩選區間顯示，舊後端不假裝已核對', async ({page}) => {
   await page.goto('/e2e/index.html?case=annual-panel&role=therapist&status=yes');
   const status=page.getByRole('region',{name:'資料狀態'});

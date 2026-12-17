@@ -72,8 +72,8 @@ test("Firebase initialization scopes forced long-polling and keeps the default p
   assert.doesNotMatch(firebaseSource, /experimentalAutoDetectLongPolling\s*:/);
 });
 
-test("production transport patch does not alter Firebase project identity or Auth initialization", () => {
+test("production transport preserves project identity and the isolated session Auth fallback", () => {
   assert.match(firebaseSource, /projectId:\s*"cyjsituation-analysis"/);
-  assert.match(firebaseSource, /const auth = getAuth\(app\)/);
+  assert.match(firebaseSource, /initializeAuth\(app,\s*\{\s*persistence:\s*\[browserSessionPersistence,\s*inMemoryPersistence\]\s*\}\)\s*:\s*getAuth\(app\)/);
   assert.match(firebaseSource, /export \{ app, auth, db, appId, isLocalEmulatorMode \}/);
 });
