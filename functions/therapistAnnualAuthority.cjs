@@ -4,6 +4,23 @@ const { readAnnualWithFallback } = require('./therapistAnnualSummaryGate.cjs');
 const { buildRanking } = require('./therapistRanking.cjs');
 const { normalizeDelegationStoreCore, normalizeComparableDelegation, normalizeStoreAccounts, resolveDelegationStores } = require('./managementDelegationAuthority');
 
+// Missing legacy dates are accepted; archived status always takes precedence.
+function isCurrentlyActiveTherapist(profile, today) {
+  if (!profile || profile.isResigned === true || profile.resigned === true || profile.isActive === false || profile.isDeleted === true || ['resigned', 'archived', 'deleted', '離職', '封存'].includes(String(profile.status || '').trim().toLowerCase())) return false;
+  const date = value => {
+    const raw = String(value || '').trim();
+    const parts = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/.exec(raw);
+    if (!parts) return raw;
+    const y=Number(parts[1]), m=Number(parts[2]), d=Number(parts[3]);
+    const parsed=new Date(Date.UTC(y,m-1,d));
+    return parsed.getUTCFullYear()===y && parsed.getUTCMonth()===m-1 && parsed.getUTCDate()===d
+      ? `${parts[1]}-${String(m).padStart(2,'0')}-${String(d).padStart(2,'0')}` : raw;
+  };
+  const start = date(profile.onboardDate || profile.startDate);
+  const end = date(profile.resignDate || profile.inactiveDate || profile.offboardDate);
+  return (!start || start <= today) && (!end || end > today);
+}
+
 function createTherapistAnnualHandler({ db, admin, requireAuth, validateClaims, verifyTrusted, verifyTherapist, brandSetting, brandCollection, annualSummaryReader, annualMonthlyReader, now = () => new Date() }) {
   return async (req, res) => {
     if (req.method !== 'POST') return res.status(405).json({ ok:false, code:'method_not_allowed' });
@@ -23,6 +40,7 @@ function createTherapistAnnualHandler({ db, admin, requireAuth, validateClaims, 
       const permissions = permSnap.exists ? permSnap.data() : {};
       const directorLevel = verified.credential?.isMasterCredential ? 'super_admin' : verified.credential?.directorLevel;
       if (!annualPageAllowed({ roleId, directorLevel, permissions })) throw new Error('annual_permission_denied');
+      const today = new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(now());
       let allowedTherapistIds = roleId === 'therapist' ? new Set([accountId]) : null;
       let profiles = [];
       if (['manager','store'].includes(roleId)) {
@@ -33,17 +51,24 @@ function createTherapistAnnualHandler({ db, admin, requireAuth, validateClaims, 
         ]);
         if (!org.exists || !accounts.exists) throw new Error('scope_unavailable');
         profiles = therapistSnap.docs.map(d=>({...d.data(),id:d.id}));
-        allowedTherapistIds = authorizedPeople({ roleId, accountId, actorName: verified.actorName, directorLevel, permissions, managers:org.data()?.managers, storeAccounts:normalizeStoreAccounts(accounts.data()), delegations:delegationSnap.docs.map(d=>normalizeComparableDelegation(d.data(),d.id)), therapists:profiles, today:new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(now()), normalizeStore:normalizeDelegationStoreCore, resolveDelegationStores });
+        allowedTherapistIds = authorizedPeople({ roleId, accountId, actorName: verified.actorName, directorLevel, permissions, managers:org.data()?.managers, storeAccounts:normalizeStoreAccounts(accounts.data()), delegations:delegationSnap.docs.map(d=>normalizeComparableDelegation(d.data(),d.id)), therapists:profiles, today, normalizeStore:normalizeDelegationStoreCore, resolveDelegationStores });
       }
       if (['director','trainer'].includes(roleId)) {
         const snap=await brandCollection(db,brandId,'therapists').get();
         profiles=snap.docs.map(d=>({...d.data(),id:d.id}));
       }
-      if (roleId === 'therapist') profiles=[{id:accountId,name:verified.actorName || ''}];
+      if (roleId === 'therapist') {
+        if (body.ranking !== undefined) {
+          const snap = await brandCollection(db,brandId,'therapists').get();
+          profiles = snap.docs.map(d=>({...d.data(),id:d.id}));
+        } else profiles=[{id:accountId,name:verified.actorName || ''}];
+      }
+      const activeIds = new Set(profiles.filter(p => isCurrentlyActiveTherapist(p, today)).map(p => String(p.id)));
+
       if (body.ranking !== undefined) {
         if (typeof annualMonthlyReader !== 'function') throw new Error('ranking_unavailable');
         const allRows = await annualMonthlyReader({db,brandId,year:String(body.year),roleId:'director',accountId,allowedTherapistIds:null});
-        const ranking = buildRanking({rows:allRows,startMonth:body.ranking.startMonth,endMonth:body.ranking.endMonth,roleId,accountId,allowedTherapistIds});
+        const ranking = buildRanking({rows:allRows.filter(row=>activeIds.has(String(row.therapistId))),startMonth:body.ranking.startMonth,endMonth:body.ranking.endMonth,roleId,accountId,allowedTherapistIds});
         if (ranking.entries) ranking.entries = ranking.entries.map(entry=>{
           const profile=profiles.find(p=>String(p.id)===entry.therapistId);
           return {...entry,store:String(profile?.store || profile?.storeName || profile?.primaryStore || '')};
@@ -71,9 +96,10 @@ function createTherapistAnnualHandler({ db, admin, requireAuth, validateClaims, 
       const result = typeof annualMonthlyReader === 'function'
         ? {rows:await annualMonthlyReader({db,brandId,year:String(body.year),roleId,accountId,allowedTherapistIds})}
         : await readAnnualWithFallback({year:body.year, roleId, accountId, allowedTherapistIds, loadReports, summaries:bundle?.summaries, manifest:bundle?.manifest, sourceRevision:bundle?.sourceRevision, trackingEnforced:bundle?.trackingEnforced});
-      const rows = result.rows;
+      const rows = result.rows.filter(row => activeIds.has(String(row.therapistId)));
+      if (Array.isArray(result.rows.monthStatuses)) rows.monthStatuses = result.rows.monthStatuses;
       const candidates = new Map(rows.map(row=>[row.therapistId,{id:row.therapistId,name:row.therapistName}]));
-      profiles.filter(p=>p.id && (allowedTherapistIds === null || allowedTherapistIds.has(String(p.id)))).forEach(p=>{if(!candidates.has(String(p.id))) candidates.set(String(p.id),{id:String(p.id),name:String(p.name||'')});});
+      profiles.filter(p=>p.id && activeIds.has(String(p.id)) && (allowedTherapistIds === null || allowedTherapistIds.has(String(p.id)))).forEach(p=>{if(!candidates.has(String(p.id))) candidates.set(String(p.id),{id:String(p.id),name:String(p.name||'')});});
       if(candidates.size>500) throw new Error('annual_scope_too_large');
       const people=[...candidates.values()];
       const targets = await Promise.all(people.map(person => brandCollection(db,brandId,'therapist_targets').doc(`${person.id}_${body.year}`).get()));
@@ -99,4 +125,4 @@ function createTherapistAnnualHandler({ db, admin, requireAuth, validateClaims, 
     }
   };
 }
-module.exports = { createTherapistAnnualHandler };
+module.exports = { createTherapistAnnualHandler, isCurrentlyActiveTherapist };

@@ -8,7 +8,7 @@ function harness({role='therapist', account='a', page=true, trusted=true, brand=
  const collection=(db,brandId,name)=>({
    doc(id){ return {get:async()=>({exists:id==='a_2026',data:()=>({monthlyTargets:{1:'400',2:'0'}})})}; },
    where(field,op,value){ let filters=[[field,op,value]]; const q={where(f,o,v){filters.push([f,o,v]);return q},limit(){return q},async get(){if(name==='therapist_daily_reports' && filters.some(([f])=>f==='therapistId') && filters.some(([f])=>f==='date')) throw Error('missing_composite_index');return {docs:(name==='therapist_daily_reports'&&!noReports?records:[]).filter(r=>filters.every(([f,o,v])=>o==='=='?r[f]===v:o==='>='?r[f]>=v:o==='<='?r[f]<=v:true)).map(r=>({data:()=>r}))}}};return q;},
-   async get(){return {docs:[]}}
+   async get(){return {docs:name === 'therapists' ? ['a','b'].map(id=>({id,data:()=>({name:id})})) : []}}
  });
  const handler=createTherapistAnnualHandler({db:{},admin:{},requireAuth:async()=>({ok:true,decoded}),validateClaims:()=>({ok:true,mode:'application_identity'}),verifyTrusted:async()=>({ok:trusted,actorRole:role,actorAccountId:account,actorName:account,credential:{directorLevel:'super_admin'}}),verifyTherapist:async()=>({ok:trusted,actorRole:role,actorAccountId:account,actorName:account}),brandSetting:(db,b,id)=>({get:async()=>({exists:!!settings[id],data:()=>settings[id]})}),brandCollection:collection,annualSummaryReader,annualMonthlyReader});
  const call=async body=>{let status;const res={status(x){status=x;return this},json(json){return {status,json}}};return handler({method:'POST',body:{brandId:'cyj',year:'2026',actor:{},...body}},res)};
@@ -28,10 +28,10 @@ test('排名端點只回傳管理師本人名次，並拒絕跨體系與額外�
  assert.equal((await harness({annualMonthlyReader,page:false}).call({ranking})).status,403);
 });
 
-function managerHarness({ delegations = [], permission = true, targetOnly = false, annualMonthlyReader } = {}) {
+function managerHarness({ delegations = [], permission = true, targetOnly = false, annualMonthlyReader, extraProfiles = [] } = {}) {
  const decoded={brandId:'cyj',roleId:'manager',accountId:'北',drcyjIdentity:true};
  const settings={permissions:{manager:permission?['annual']:[]},org_structure:{managers:{北:['A'],南:['B']}},store_account_data:{accounts:[]}};
- const docs={management_delegations:delegations,therapists:[{id:'a',store:'A'},{id:'b',store:'B'},...(targetOnly?[{id:'c',name:'丙',store:'A'},{id:'d',name:'丁',store:'B'}]:[])],therapist_daily_reports:[{date:'2026-01-01',therapistId:'a',storeName:'B',therapistName:'甲',totalRevenue:100},{date:'2026-02-01',therapistId:'b',storeName:'B',therapistName:'乙',totalRevenue:200}]};
+ const docs={management_delegations:delegations,therapists:[{id:'a',store:'A'},{id:'b',store:'B'},...(targetOnly?[{id:'c',name:'丙',store:'A'},{id:'d',name:'丁',store:'B'}]:[]), ...extraProfiles],therapist_daily_reports:[{date:'2026-01-01',therapistId:'a',storeName:'B',therapistName:'甲',totalRevenue:100},{date:'2026-02-01',therapistId:'b',storeName:'B',therapistName:'乙',totalRevenue:200}]};
  const brandCollection=(db,brand,name)=>{
   const q={where(){return q},limit(){return q},doc(id){return {get:async()=>({exists:targetOnly && ['c_2026','d_2026'].includes(id),data:()=>({monthlyTargets:{1:'500'}})})}},async get(){return {docs:docs[name].map((item,i)=>({id:item.id||String(i),data:()=>item}))}}};return q;
  };
@@ -66,4 +66,29 @@ test('排名先計算全體系，區長只見管理或有效委派人員',async(
  assert.deepEqual(delegated.data.ranking.entries.map(x=>x.therapistId),['b','a']);
  const expired=await managerHarness({annualMonthlyReader,delegations:[{...delegation,endDate:'2026-12-14'}]})(ranking);
  assert.deepEqual(expired.data.ranking.entries.map(x=>x.therapistId),['a']);
+});
+
+
+test('目前上線規則涵蓋舊資料、上線日及停權封存狀態',()=>{
+ const {isCurrentlyActiveTherapist:active}=require('../functions/therapistAnnualAuthority.cjs');
+ const today='2026-12-15';
+ assert.equal(active({},today),true);
+ assert.equal(active({onboardDate:'2026/12/16'},today),false);
+ assert.equal(active({onboardDate:'2026-12-15'},today),true);
+ assert.equal(active({onboardDate:'2026/2/5'},today),true);
+ assert.equal(active({resignDate:'2026/2/5'},today),false);
+ assert.equal(active({resignDate:'2026-12-15'},today),false);
+ for(const profile of [{isResigned:true},{resigned:true},{status:'RESIGNED'},{isActive:false},{status:'封存'},{isDeleted:true}]) assert.equal(active(profile,today),false);
+});
+test('排名排除封存、未上線及已刪除人員後再計算名次',async()=>{
+ const rows=['a','b','c','d','missing'].map((id,i)=>({therapistId:id,therapistName:id,months:[{month:1,revenue:(i+1)*100,reportCount:1}]}));
+ const profiles=[{id:'c',store:'A',isResigned:true},{id:'d',store:'A',onboardDate:'2027-01-01'}];
+ const result=await managerHarness({annualMonthlyReader:async()=>rows,extraProfiles:profiles})({startMonth:1,endMonth:1});
+ assert.equal(result.status,200); assert.equal(result.data.ranking.count,2);
+ assert.deepEqual(result.data.ranking.entries.map(x=>[x.therapistId,x.rank]),[['a',2]]);
+});
+test('年度名單排除不在主檔或已封存的人員，保留有效跨店業績',async()=>{
+ const rows=['a','c','missing'].map(id=>({therapistId:id,therapistName:id,months:[{month:1,revenue:100,reportCount:1}]}));
+ const result=await managerHarness({annualMonthlyReader:async()=>rows,extraProfiles:[{id:'c',store:'A',status:'封存'}]})();
+ assert.equal(result.status,200); assert.deepEqual(result.data.rows.map(x=>x.therapistId),['a']);
 });
