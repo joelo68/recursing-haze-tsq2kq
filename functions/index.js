@@ -31,8 +31,6 @@ const {
 
 if (!admin.apps.length) admin.initializeApp();
 const db = admin.firestore();
-const { rebuildDueActivitySummaries } = require('./activitySummaryScheduler.cjs');
-exports.rebuildActivitySummaries = onSchedule({schedule:'every 5 minutes',timeZone:'Asia/Taipei',timeoutSeconds:540,memory:'512MiB'}, async () => { await rebuildDueActivitySummaries({db}); });
 const { createPrivateForecastMasterFunction } = require("./privateForecastMaster");
 exports.readPrivateForecastMaster = createPrivateForecastMasterFunction({ admin, db });
 
