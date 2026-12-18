@@ -26,6 +26,9 @@ test('personal endpoint verifies all roles, store and brand boundaries',async t=
   setting('store_account_data').set({accounts:[{id:'store',name:'store',password:pass,stores:['台北']}]}),
   setting('org_structure').set({managers:{manager:['台北'],other:['新店']}}),
   col('therapists').doc('therapist').set({id:'therapist',name:'tester',store:'台北',isActive:true,credentialStorageMode:'separated_v1'}),
+  col('therapists').doc('archived').set({name:'封存測試',store:'台北',isResigned:true}),
+  col('therapists').doc('future').set({name:'未上線測試',store:'台北',onboardDate:'2099/1/1'}),
+  ...['archived','future','deleted'].map(accountId=>plan.collection('personal_quantities').doc(accountId).set({brandId:'cyj',planId:'test-plan',storeId:'台北',accountId,accountName:accountId,operationalDate:'2026-06-01',quantity:99})),
   col('therapist_credentials').doc('therapist').set({schemaVersion:'therapist-credential-v1',brandId:'cyj',therapistId:'therapist',password:pass}),
   col('store_lifecycle').doc('master').set({brandId:'cyj',datasetStatus:'READY',stores:{台北:{storeKey:'台北',coreStoreName:'台北',firstEligibleMonth:'2019-01',openDate:'2019-01-01',exemptMonths:[]}}}),
   db.doc(`${base}/activity_sales/v1/plans/close-test`).set({brandId:'cyj',name:'close demo',status:'published',fixedUnitPrice:1000,startDate:'2020-01-01',endDate:'2020-01-01',applicableStoreIds:['台北'],targetGroupsByStoreId:{台北:4},participationPeriods:[{storeId:'台北',startDate:'2020-01-01',endDate:null}],revision:1}),
@@ -40,10 +43,10 @@ test('personal endpoint verifies all roles, store and brand boundaries',async t=
   const app=initializeApp({projectId:project,apiKey:'demo-key'},`client-${role}`);clients.push(app);const auth=getAuth(app);connectAuthEmulator(auth,`http://${process.env.FIREBASE_AUTH_EMULATOR_HOST}`,{disableWarnings:true});const signed=await signInWithEmailAndPassword(auth,email,pass);const token=await signed.user.getIdToken(true);
   const actor={roleId:role,accountId:role,deviceId:'testdevice',credentialPassword:pass};
   async function call(operation,storeId='台北',brandId='cyj',extra={}){const response=await fetch(`http://${process.env.FUNCTIONS_EMULATOR_HOST}/${project}/us-central1/manageActivityPersonal`,{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${token}`},body:JSON.stringify({operation,storeId,brandId,planId:'test-plan',actor,...extra})});return {status:response.status,body:await response.json()}}
-  const own=await call('read');assert.equal(own.status,200,`${role} own ${JSON.stringify(own.body)}`);
+  const own=await call('read');assert.equal(own.status,200,`${role} own ${JSON.stringify(own.body)}`);assert.ok(own.body.ranking.every(row=>!['archived','future','deleted'].includes(row.accountId)));
   const other=await call('read','新店');assert.equal(other.status,['director','trainer'].includes(role)?200:403,`${role} other ${JSON.stringify(other.body)}`);
   const wrongBrand=await call('read','台北','anniu');assert.equal(wrongBrand.status,403,`${role} wrong brand`);
-  const targets=await call('read_targets');assert.equal(targets.status,role==='therapist'?403:200,`${role} targets ${JSON.stringify(targets.body)}`);
+  const targets=await call('read_targets');assert.equal(targets.status,role==='therapist'?403:200,`${role} targets ${JSON.stringify(targets.body)}`);if(role!=='therapist')assert.deepEqual(targets.body.employees.map(e=>e.accountId),['therapist']);
   if(role==='director') {
    const closeRef=db.doc(`${base}/activity_sales/v1/plans/close-test`);
    async function planCall(action,extra={}){const response=await fetch(`http://${process.env.FUNCTIONS_EMULATOR_HOST}/${project}/us-central1/manageActivityPlan`,{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${token}`},body:JSON.stringify({action,brandId:'cyj',planId:'close-test',actor,...extra})});return {status:response.status,body:await response.json()}}
@@ -80,6 +83,7 @@ test('personal endpoint verifies all roles, store and brand boundaries',async t=
   }
  }
  async function waitCount(expected){for(let i=0;i<60;i++){const stats=await db.doc('public_info/stats').get();if(stats.exists && stats.data().totalUsers===expected)return;await new Promise(resolve=>setTimeout(resolve,250));}assert.fail(`user count did not become ${expected}`)}
+ await Promise.all(['archived','future'].map(id=>col('therapists').doc(id).delete()));
  await waitCount(7);
  await Promise.all([db.doc('brands/anniu/therapists/therapist').delete(),db.doc('brands/anniu/settings/store_account_data').delete(),db.doc('brands/anniu/settings/manager_auth').delete()]);
  await waitCount(4);
