@@ -1067,8 +1067,8 @@ async function verifyTrustedApplicationActor({ db, brandId, actor, allowedRoles 
 }
 
 // Personal daily activity reports follow the role-specific login policy. This
-// exception is deliberately limited to legacy, unreviewed new devices for
-// therapists excluded from device approval; explicit risk states never qualify.
+// For therapists excluded from approval, preserve manually blocked and other
+// risk states while allowing the existing reverify state, as login already does.
 async function verifyPersonalActivityActor({ db, brandId, actor, allowedRoles = [] }) {
   const trusted = await verifyTrustedApplicationActor({ db, brandId, actor, allowedRoles });
   if (trusted.ok) return trusted;
@@ -1088,7 +1088,9 @@ async function verifyPersonalActivityActor({ db, brandId, actor, allowedRoles = 
   const config = normalizeSecurityConfig(raw);
   if (config.deviceApprovalMode !== 'off' && config.deviceApprovalRoles.includes(roleId)) return { ok: false };
   const device = profileSnap.data()?.devices?.[deviceId];
-  if (!device || device.trusted !== false || device.status !== 'new' || device.source !== 'new_device_detected') return { ok: false };
+  const eligibleNew = device?.status === 'new' && device?.source === 'new_device_detected';
+  const eligibleReverify = device?.status === 'reverify_required' && ['manual_reverify_required', 'device_approval_pending', ''].includes(String(device?.source || ''));
+  if (!device || device.trusted !== false || (!eligibleNew && !eligibleReverify)) return { ok: false };
   const block = blockSnap.exists ? (blockSnap.data() || {}) : null;
   if (block && block.active !== false && ACTIVE_BLOCK_STATUSES.has(String(block.status || block.source || ''))) return { ok: false };
   const credential = await verifyApplicationCredential({ db, brandId, roleId, accountId, password });
