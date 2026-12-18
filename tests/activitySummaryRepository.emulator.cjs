@@ -1,0 +1,30 @@
+'use strict';
+if(process.env.FIRESTORE_EMULATOR_HOST!=='127.0.0.1:38080'||process.env.GCLOUD_PROJECT!=='demo-activity-summary-check') throw Error('isolated emulator required');
+const assert=require('node:assert/strict');
+const admin=require('../functions/node_modules/firebase-admin');
+const {createActivitySummaryRepository}=require('../functions/activitySummaryRepository.cjs');
+const {usableActivitySummary,markActivitySummaryDirty}=require('../functions/activitySummaryLifecycle.cjs');
+const {readVerifiedBucketOrDetail}=require('../functions/activitySummaryReader.cjs');
+admin.initializeApp({projectId:process.env.GCLOUD_PROJECT});
+const db=admin.firestore();
+(async()=>{
+ const planRef=db.collection('summary_test').doc(`plan_${Date.now()}`),brandId='cyj',planId=planRef.id;
+ const key={kind:'personal',storeId:'A',month:'2026-01'};
+ const repo=createActivitySummaryRepository({db,planRef,brandId,planId});
+ const batch=db.batch();
+ for(let d=1;d<=20;d++)for(let p=1;p<=3;p++){const date=`2026-01-${String(d).padStart(2,'0')}`;batch.set(planRef.collection('personal_quantities').doc(`${d}_${p}`),{brandId,planId,storeId:'A',accountId:`p${p}`,operationalDate:date,quantity:1});}
+ await batch.commit();
+ assert.equal(await repo.initializeIfMissing(key),true);assert.equal(await repo.initializeIfMissing(key),false);
+ assert.deepEqual(await repo.rebuild(key),{rebuilt:true,count:3});
+ let state=await repo.readCandidate(key);assert.equal(usableActivitySummary(state.marker,state.summary,{...key,brandId,planId}),true);
+ assert.equal(state.summary.rows.reduce((n,x)=>n+x.quantity,0),60);
+ let detailReads=0; const read=()=>readVerifiedBucketOrDetail({repo,scope:{...key,brandId,planId},readDetail:async()=>{detailReads++;return repo.readSource(key)}});
+ assert.equal((await read()).source,'summary'); assert.equal(detailReads,0);
+ await db.runTransaction(async tx=>{tx.update(planRef.collection('personal_quantities').doc('1_1'),{quantity:5});markActivitySummaryDirty({transaction:tx,planRef,brandId,planId,storeId:'A',operationalDate:'2026-01-01',personal:true});});
+ state=await repo.readCandidate(key);assert.equal(usableActivitySummary(state.marker,state.summary,{...key,brandId,planId}),false);
+ const fallback=await read();assert.equal(fallback.source,'detail');assert.equal(fallback.rows.reduce((n,x)=>n+x.quantity,0),64);assert.equal(detailReads,1);
+ assert.equal((await repo.rebuild(key)).rebuilt,true);
+ state=await repo.readCandidate(key);assert.equal(state.summary.rows.reduce((n,x)=>n+x.quantity,0),64); assert.equal((await read()).source,'summary');
+ console.log('isolated emulator: 60 source documents; rebuilt bucket 3 people; correction 60→64; 2 bucket/state documents for candidate read; no application reader connected');
+ await admin.app().delete();
+})().catch(async error=>{console.error(error);await admin.app().delete();process.exitCode=1});

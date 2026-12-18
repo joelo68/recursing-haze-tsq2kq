@@ -13,9 +13,9 @@ function createPersonalRequestAuthority({db,admin,requireAuth,validateClaims,ver
       if(!verified?.ok||verified.actorAccountId!==accountId||verified.actorRole!==roleId)throw new Error('identity_invalid');
       return {verified:true,brandId,roleId,accountId,credential:verified.credential,actorName:verified.actorName};
     },
-    readAuthorization:async({transaction,verified,brandId})=>{
+    readAuthorization:async({transaction,verified,brandId,operation})=>{
       const snap=await transaction.get(brandSetting(db,brandId,'permissions'));const raw=snap.exists?snap.data()||{}:{};
-      const scope=await resolveScope({db,brandId,roleId:verified.roleId,accountId:verified.accountId,verified,permissions:raw,brandSetting,brandCollection,reader:transaction});
+      const scope=await resolveScope({db,brandId,roleId:verified.roleId,accountId:verified.accountId,verified,permissions:raw,brandSetting,brandCollection,reader:transaction,includeDelegations:['read','read_many'].includes(operation)});
       return {scope,permissions:{pageAllowed:true,changeTarget:Array.isArray(raw.activitySalesActionsByRole?.[verified.roleId])&&raw.activitySalesActionsByRole[verified.roleId].includes('changeTarget')}};
     }
   });

@@ -1,6 +1,7 @@
 "use strict";
 
 const { onRequest } = require("firebase-functions/v2/https");
+const { readStoreSummaries } = require("./activityStoreSummaryReader.cjs");
 const {
   requireFirebaseRequestAuth,
   verifyTrustedApplicationActor,
@@ -76,7 +77,7 @@ async function resolveReadContext({ req, request, db, admin, requireAuth, valida
   const permissionSnap = await brandSetting(db, brandId, "permissions").get();
   const permissions = permissionSnap.exists ? permissionSnap.data() || {} : {};
   try {
-    const storeIds = await resolveActivityViewScope({ db, brandId, roleId, accountId, verified: trusted, permissions, brandSetting, brandCollection });
+    const storeIds = await resolveActivityViewScope({ db, brandId, roleId, accountId, verified: trusted, permissions, brandSetting, brandCollection, includeDelegations:true });
     return { brandId, actor: { accountId, roleId }, storeIds };
   } catch (error) {
     throw new ActivityPerformanceError(error.message === "action_permission_denied" ? "action_permission_denied" : "store_scope_unavailable", 403);
@@ -180,8 +181,9 @@ function createActivityPerformanceAuthorityFunctions({
         }
       }
       let visiblePlan={...plan,applicableStoreIds:availableStores,...(periodTargets?{targetGroupsByStoreId:periodTargets}:{})};
-      let visibleQuantities=[];
+      let visibleQuantities=[],dataSource='detail';
       if(plan.status === "closed") {
+        dataSource='snapshot';
         if(!Number.isInteger(plan.closeRevision)||plan.closeRevision<1)throw new ActivityPerformanceError("close_revision_unavailable",409);
         const closed=await planRef.collection("closures").doc(`v${plan.closeRevision}`).get();
         if(!closed.exists || !Array.isArray(closed.data()?.snapshot?.rows))throw new ActivityPerformanceError("close_revision_unavailable",409);
@@ -192,13 +194,18 @@ function createActivityPerformanceAuthorityFunctions({
           return {data:()=>({brandId:context.brandId,planId:planRef.id,storeId,operationalDate,quantity:row.quantity,revision:row.revision})};
         }).filter((row)=>row.data().operationalDate>=request.startDate && row.data().operationalDate<=request.endDate);
       } else {
-        const quantitySnap = await planRef.collection("quantities")
-          .where("operationalDate", ">=", request.startDate)
-          .where("operationalDate", "<=", request.endDate)
-          .orderBy("operationalDate", "asc")
-          .limit(MAX_QUANTITY_ROWS + 1).get();
-        if ((quantitySnap.docs || []).length > MAX_QUANTITY_ROWS) throw new ActivityPerformanceError("quantity_query_too_broad", 409);
-        visibleQuantities=quantitySnap.docs||[];
+        const scopedStores=context.storeIds ? availableStores.filter(id=>context.storeIds.has(normalizeStoreLifecycleCore(id))) : availableStores;
+        const summaryRows=await readStoreSummaries({db,planRef,plan,planUpdateTime:planSnap.updateTime,brandId:context.brandId,planId:planRef.id,startDate:request.startDate,endDate:request.endDate,storeIds:scopedStores});
+        if(summaryRows!==null) {visibleQuantities=summaryRows;dataSource='summary';}
+        else {
+          const quantitySnap = await planRef.collection("quantities")
+            .where("operationalDate", ">=", request.startDate)
+            .where("operationalDate", "<=", request.endDate)
+            .orderBy("operationalDate", "asc")
+            .limit(MAX_QUANTITY_ROWS + 1).get();
+          if ((quantitySnap.docs || []).length > MAX_QUANTITY_ROWS) throw new ActivityPerformanceError("quantity_query_too_broad", 409);
+          visibleQuantities=quantitySnap.docs||[];
+        }
       }
       if (Array.isArray(plan.participationPeriods) && visibleQuantities.some((row)=>!isParticipating(plan.participationPeriods,normalizeStoreLifecycleCore(row.data()?.storeId),row.data()?.operationalDate))) throw new ActivityPerformanceError("quantity_record_invalid",409);
       if (context.storeIds) {
@@ -207,7 +214,7 @@ function createActivityPerformanceAuthorityFunctions({
         visiblePlan={...visiblePlan,applicableStoreIds:stores};
         visibleQuantities=visibleQuantities.filter((row)=>context.storeIds.has(normalizeStoreLifecycleCore(row.data()?.storeId)));
       }
-      return res.status(200).json({ ok: true, performance: buildPerformance({ planId: planRef.id, plan: visiblePlan, request, quantityDocs: visibleQuantities }) });
+      return res.status(200).json({ ok: true, performance: {...buildPerformance({ planId: planRef.id, plan: visiblePlan, request, quantityDocs: visibleQuantities }),dataSource} });
     } catch (error) {
       const status = error instanceof ActivityPerformanceError ? error.status : 500;
       return res.status(status).json({ ok: false, code: error?.code || "activity_performance_failed" });

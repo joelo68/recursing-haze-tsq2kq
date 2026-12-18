@@ -20,6 +20,7 @@ function makeEnv({ scope = { ok: true, brandId: "cyj", storeId: "台北", operat
       const writes = []; const transaction = {
         get: async (target) => ({ exists: records.has(target.key), data: () => structuredClone(records.get(target.key) || {}) }),
         create: (target, value) => writes.push([target.key, structuredClone(value)]),
+        set: (target, value, options) => writes.push([target.key, options?.merge ? { ...(records.get(target.key) || {}), ...structuredClone(value) } : structuredClone(value)]),
         update: (target, value) => writes.push([target.key, { ...(records.get(target.key) || {}), ...structuredClone(value) }]),
       }; await work(transaction); writes.forEach(([key, value]) => records.set(key, value));
     },
@@ -128,4 +129,18 @@ test("activity date range, lifecycle, and closed plan enforce their own contract
     台北: { storeKey: "台北", firstEligibleMonth: "2026-01", openDate: "2026-01-01", closeDate: "2026-11-20", lastEligibleMonth: "2026-11", exemptMonths: [] },
   } });
   assert.equal((await env.call()).payload.code, "lifecycle_date_ineligible");
+});
+
+
+test("new personal report increases certified source count once; overwrite does not", async () => {
+  const { createHash } = await import('node:crypto');
+  const env=makeEnv({scope:{ok:true,brandId:'cyj',storeId:'台北',operationalDate:'2026-11-23',accountId:'p',roleId:'therapist'}});
+  const key=`artifacts/default-app-id/public/data/activity_sales/v1/plans/plan-1/personal_targets/${createHash('sha256').update('台北').digest('hex')}`;
+  env.records.set(key,{brandId:'cyj',planId:'plan-1',storeId:'台北',targets:[],summaryCountVersion:1,summarySourceCount:3});
+  assert.equal((await env.call({action:'record_personal_quantity'})).statusCode,200);
+  assert.equal(env.records.get(key).summarySourceCount,4);
+  assert.equal((await env.call({action:'record_personal_quantity'})).payload.idempotent,true);
+  assert.equal(env.records.get(key).summarySourceCount,4);
+  assert.equal((await env.call({action:'record_personal_quantity',reportRequestId:'request_update',expectedRevision:1,quantity:2})).statusCode,200);
+  assert.equal(env.records.get(key).summarySourceCount,4);
 });

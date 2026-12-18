@@ -25,7 +25,7 @@ function createPersonalActivityService({repo}) {
           const [targetData, rows] = await Promise.all([tx.readTargets(request.brandId,request.planId,storeId),tx.readPersonalReports(request.brandId,request.planId,storeId,plan.startDate,plan.endDate)]);
           const targets=Object.fromEntries((targetData?.targets||[]).map(row=>[row.accountId,row.groups]));
           const activeIds=new Set(employees.map(employee=>employee.accountId));
-          return {storeId,ranking:buildPersonalRanking({rows:rows.filter(row=>activeIds.has(row.accountId)),targets,storeId,brandId:request.brandId,planId:request.planId,startDate:plan.startDate,endDate:plan.endDate,viewerId:identity.accountId,includeViewer:false,employees:employees.filter(employee=>employee.storeId===storeId)})};
+          return {storeId,...(rows.dataSource?{dataSource:rows.dataSource}:{}),ranking:buildPersonalRanking({rows:rows.filter(row=>activeIds.has(row.accountId)),targets,storeId,brandId:request.brandId,planId:request.planId,startDate:plan.startDate,endDate:plan.endDate,viewerId:identity.accountId,includeViewer:false,employees:employees.filter(employee=>employee.storeId===storeId)})};
         }));
         return {ok:true,results};
       }
@@ -53,7 +53,7 @@ function createPersonalActivityService({repo}) {
       const targets=Object.fromEntries((targetData?.targets||[]).map(row=>[row.accountId,row.groups]));
       const activeIds=new Set(employees.map(employee=>employee.accountId));
       const currentStoreEmployees=identity.roleId==='therapist'?[]:employees.filter(employee=>employee.storeId===request.storeId);
-      return {ok:true,storeId:request.storeId,period:{startDate:plan.startDate,endDate:plan.endDate},ranking:buildPersonalRanking({rows:rows.filter(row=>activeIds.has(row.accountId)),targets,storeId:request.storeId,brandId:request.brandId,planId:request.planId,startDate:plan.startDate,endDate:plan.endDate,viewerId:identity.accountId,includeViewer:identity.roleId==='therapist' && activeIds.has(identity.accountId),employees:currentStoreEmployees}).map(row=>identity.roleId==='therapist'&&!row.isSelf?{...row,target:null,achievementRate:null}:row)};
+      return {ok:true,storeId:request.storeId,...(rows.dataSource?{dataSource:rows.dataSource}:{}),period:{startDate:plan.startDate,endDate:plan.endDate},ranking:buildPersonalRanking({rows:rows.filter(row=>activeIds.has(row.accountId)),targets,storeId:request.storeId,brandId:request.brandId,planId:request.planId,startDate:plan.startDate,endDate:plan.endDate,viewerId:identity.accountId,includeViewer:identity.roleId==='therapist' && activeIds.has(identity.accountId),employees:currentStoreEmployees}).map(row=>identity.roleId==='therapist'&&!row.isSelf?{...row,target:null,achievementRate:null}:row)};
     });
   }
   return {execute};

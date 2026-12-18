@@ -2,6 +2,7 @@
 
 const crypto = require("crypto");
 const { onRequest } = require("firebase-functions/v2/https");
+const { markActivitySummaryDirty } = require("./activitySummaryLifecycle.cjs");
 const { FieldValue } = require("firebase-admin/firestore");
 const { requireFirebaseRequestAuth, verifyPersonalActivityActor } = require("./deviceApproval");
 const { normalizeDelegationStoreCore } = require("./managementDelegationAuthority");
@@ -187,12 +188,14 @@ function createActivityQuantityAuthorityFunctions({
       const planRef = plans.doc(request.planId);
       const quantityId = isPersonal ? personalQuantityRecordId({ ...request, accountId: scope.accountId }) : quantityRecordId(request);
       const quantityRef = planRef.collection(isPersonal ? "personal_quantities" : "quantities").doc(quantityId);
+      const personalTargetRef = isPersonal ? planRef.collection('personal_targets').doc(crypto.createHash('sha256').update(request.storeId).digest('hex')) : null;
       const payloadHash = hash({ planId: request.planId, storeId: request.storeId, operationalDate: request.operationalDate, quantity: request.quantity });
       let result;
       await db.runTransaction(async (transaction) => {
-        const [planSnap, quantitySnap, lifecycleSnap] = await Promise.all([
+        const [planSnap, quantitySnap, lifecycleSnap, personalTargetSnap] = await Promise.all([
           transaction.get(planRef), transaction.get(quantityRef),
           transaction.get(lifecycleMasterRef(db, request.brandId)),
+          isPersonal ? transaction.get(personalTargetRef) : Promise.resolve(null),
         ]);
         if (!lifecycleSnap.exists) throw new ActivityQuantityError("lifecycle_not_ready", 409);
         assertStoreEligibleAtDate(lifecycleSnap.data() || {}, request);
@@ -214,6 +217,14 @@ function createActivityQuantityAuthorityFunctions({
         const scopeAudit = { authorityVersion: scope.version || "", source: scope.source || "", authorizationDate: scope.authorizationDate || "", isHistorical: scope.isHistorical === true };
         const next = { ...(isPersonal ? { accountId: scope.accountId, accountName: scope.actorName || scope.accountId } : {}), schemaVersion: ACTIVITY_QUANTITY_SCHEMA_VERSION, brandId: request.brandId, planId: request.planId, storeId: request.storeId, operationalDate: request.operationalDate, quantity: request.quantity, revision, planRevision: Number(plan.revision || 0), lastRequestId: request.reportRequestId, lastPayloadHash: payloadHash, updatedBy: actor, updatedAt: FieldValue.serverTimestamp(), updatedAtText: nowText, ...(quantitySnap.exists ? {} : { createdBy: actor, createdAt: FieldValue.serverTimestamp(), createdAtText: nowText }) };
         if (quantitySnap.exists) transaction.update(quantityRef, next); else transaction.create(quantityRef, next);
+        markActivitySummaryDirty({ transaction, planRef, brandId: request.brandId, planId: request.planId, storeId: request.storeId, operationalDate: request.operationalDate, personal: isPersonal });
+        if (isPersonal && !quantitySnap.exists && personalTargetSnap?.exists) {
+          const target = personalTargetSnap.data() || {};
+          if (target.summaryCountVersion === 1) {
+            const valid = target.brandId === request.brandId && target.planId === request.planId && target.storeId === request.storeId && Number.isSafeInteger(target.summarySourceCount) && target.summarySourceCount >= 0 && target.summarySourceCount < Number.MAX_SAFE_INTEGER;
+            transaction.set(personalTargetRef, valid ? { summarySourceCount: target.summarySourceCount + 1 } : { summaryCountVersion: 0 }, { merge: true });
+          }
+        }
         transaction.create(quantityRef.collection("audit").doc(`audit_${request.reportRequestId}`), { action: quantitySnap.exists ? "update_quantity" : "create_quantity", brandId: request.brandId, planId: request.planId, quantityId, storeId: request.storeId, operationalDate: request.operationalDate, revision, actor, scopeAudit, before: quantitySnap.exists ? publicQuantity(quantityRef.id, quantitySnap.data() || {}) : null, after: publicQuantity(quantityRef.id, next), createdAt: FieldValue.serverTimestamp(), createdAtText: nowText });
         result = { quantity: publicQuantity(quantityRef.id, next), idempotent: false };
       });

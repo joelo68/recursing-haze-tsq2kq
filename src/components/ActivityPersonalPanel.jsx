@@ -1,3 +1,4 @@
+import ActivityDataSource from './ActivityDataSource';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Card } from './SharedUI';
 
@@ -94,7 +95,7 @@ export default function ActivityPersonalPanel({ plans = [], userRole, canChangeT
       </div>
       {error && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">{error}</p>}
       {notice && <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">{notice}</p>}
-      {therapist && data?.ranking && <>
+      {therapist && data?.ranking && <><ActivityDataSource sources={data.dataSource}/>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <div className={metric}><div className="text-xs font-bold text-stone-400">我的銷售組數</div><div className="mt-2 text-2xl font-bold text-indigo-600">{display(self?.reportedQuantity, ' 組')}</div></div>
           <div className={metric}><div className="text-xs font-bold text-stone-400">活動目標</div><div className="mt-2 text-2xl font-bold text-stone-700">{self?.target == null ? '未設定' : `${self.target} 組`}</div></div>
