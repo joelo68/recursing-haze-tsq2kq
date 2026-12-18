@@ -3,6 +3,8 @@
 const crypto = require("crypto");
 const { onRequest } = require("firebase-functions/v2/https");
 const { markActivitySummaryDirty } = require("./activitySummaryLifecycle.cjs");
+const { summaryRefs, prepareSynchronousSummary } = require("./activitySummarySynchronous.cjs");
+const { createActivitySummaryRepository } = require("./activitySummaryRepository.cjs");
 const { FieldValue } = require("firebase-admin/firestore");
 const { requireFirebaseRequestAuth, verifyPersonalActivityActor } = require("./deviceApproval");
 const { normalizeDelegationStoreCore } = require("./managementDelegationAuthority");
@@ -189,13 +191,17 @@ function createActivityQuantityAuthorityFunctions({
       const quantityId = isPersonal ? personalQuantityRecordId({ ...request, accountId: scope.accountId }) : quantityRecordId(request);
       const quantityRef = planRef.collection(isPersonal ? "personal_quantities" : "quantities").doc(quantityId);
       const personalTargetRef = isPersonal ? planRef.collection('personal_targets').doc(crypto.createHash('sha256').update(request.storeId).digest('hex')) : null;
+      const summary = summaryRefs(planRef,{storeId:request.storeId,operationalDate:request.operationalDate,personal:isPersonal});
       const payloadHash = hash({ planId: request.planId, storeId: request.storeId, operationalDate: request.operationalDate, quantity: request.quantity });
       let result;
+      let repairSummary = false;
       await db.runTransaction(async (transaction) => {
-        const [planSnap, quantitySnap, lifecycleSnap, personalTargetSnap] = await Promise.all([
+        repairSummary = false;
+        const [planSnap, quantitySnap, lifecycleSnap, personalTargetSnap, markerSnap, bucketSnap] = await Promise.all([
           transaction.get(planRef), transaction.get(quantityRef),
           transaction.get(lifecycleMasterRef(db, request.brandId)),
           isPersonal ? transaction.get(personalTargetRef) : Promise.resolve(null),
+          transaction.get(summary.marker), transaction.get(summary.bucket),
         ]);
         if (!lifecycleSnap.exists) throw new ActivityQuantityError("lifecycle_not_ready", 409);
         assertStoreEligibleAtDate(lifecycleSnap.data() || {}, request);
@@ -217,7 +223,12 @@ function createActivityQuantityAuthorityFunctions({
         const scopeAudit = { authorityVersion: scope.version || "", source: scope.source || "", authorizationDate: scope.authorizationDate || "", isHistorical: scope.isHistorical === true };
         const next = { ...(isPersonal ? { accountId: scope.accountId, accountName: scope.actorName || scope.accountId } : {}), schemaVersion: ACTIVITY_QUANTITY_SCHEMA_VERSION, brandId: request.brandId, planId: request.planId, storeId: request.storeId, operationalDate: request.operationalDate, quantity: request.quantity, revision, planRevision: Number(plan.revision || 0), lastRequestId: request.reportRequestId, lastPayloadHash: payloadHash, updatedBy: actor, updatedAt: FieldValue.serverTimestamp(), updatedAtText: nowText, ...(quantitySnap.exists ? {} : { createdBy: actor, createdAt: FieldValue.serverTimestamp(), createdAtText: nowText }) };
         if (quantitySnap.exists) transaction.update(quantityRef, next); else transaction.create(quantityRef, next);
-        markActivitySummaryDirty({ transaction, planRef, brandId: request.brandId, planId: request.planId, storeId: request.storeId, operationalDate: request.operationalDate, personal: isPersonal });
+        const sync = prepareSynchronousSummary({marker:markerSnap.exists?markerSnap.data():null,bucket:bucketSnap.exists?bucketSnap.data():null,previous:quantitySnap.exists?quantitySnap.data():null,next,brandId:request.brandId,planId:request.planId,scope:summary.scope});
+        if(sync){transaction.set(summary.marker,sync.marker,{merge:true});transaction.set(summary.bucket,sync.bucket);}
+        else {
+          markActivitySummaryDirty({ transaction, planRef, brandId: request.brandId, planId: request.planId, storeId: request.storeId, operationalDate: request.operationalDate, personal: isPersonal });
+          repairSummary = plan.activitySummaryWriterVersion === 1;
+        }
         if (isPersonal && !quantitySnap.exists && personalTargetSnap?.exists) {
           const target = personalTargetSnap.data() || {};
           if (target.summaryCountVersion === 1) {
@@ -228,6 +239,11 @@ function createActivityQuantityAuthorityFunctions({
         transaction.create(quantityRef.collection("audit").doc(`audit_${request.reportRequestId}`), { action: quantitySnap.exists ? "update_quantity" : "create_quantity", brandId: request.brandId, planId: request.planId, quantityId, storeId: request.storeId, operationalDate: request.operationalDate, revision, actor, scopeAudit, before: quantitySnap.exists ? publicQuantity(quantityRef.id, quantitySnap.data() || {}) : null, after: publicQuantity(quantityRef.id, next), createdAt: FieldValue.serverTimestamp(), createdAtText: nowText });
         result = { quantity: publicQuantity(quantityRef.id, next), idempotent: false };
       });
+      if (repairSummary) {
+        try {
+          await createActivitySummaryRepository({db, planRef, brandId:request.brandId, planId:request.planId}).rebuild(summary.scope);
+        } catch (_) { /* Keep the saved report and use detail until repair succeeds. */ }
+      }
       return res.status(200).json({ ok: true, ...result });
     } catch (error) {
       const status = error instanceof ActivityQuantityError ? error.status : 500;

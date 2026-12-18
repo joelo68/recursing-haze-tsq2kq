@@ -103,6 +103,9 @@ jobs:
       - name: Run historical initialization emulator test
         run: npx --yes firebase-tools@15.30.2 emulators:exec --project demo-drcyj-init --only firestore "node --test tests/therapistAnnualInitializerCli.emulator.cjs"
 
+      - name: Run synchronous activity summary emulator test
+        run: GCLOUD_PROJECT=demo-activity-summary-sync GOOGLE_APPLICATION_CREDENTIALS=/dev/null npx --yes firebase-tools@15.30.2 emulators:exec --project demo-activity-summary-sync --only firestore "node tests/activitySummarySync.emulator.cjs"
+
       - name: Run activity summary initialization emulator test
         run: GCLOUD_PROJECT=demo-activity-summary-init GOOGLE_APPLICATION_CREDENTIALS=/dev/null npx --yes firebase-tools@15.30.2 emulators:exec --project demo-activity-summary-init --only firestore "node tests/activitySummaryInitializer.emulator.cjs"
 
