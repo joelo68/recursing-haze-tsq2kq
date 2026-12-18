@@ -34,6 +34,8 @@ node scripts/activity-summary-initialize.cjs --project PROJECT --brand BRAND --p
 
 - 在隔離環境對整個方案、各門市與人員比對回報、零值、補報、跨店、目標、排名及權限；結案門市仍以現有核准的最新版本快照為準。
 - 完成正式初始化後，先驗證所有範圍、來源數量、重建狀態及人員來源筆數，並以受限的正式帳號進行只讀比對。
-- **目前尚無可正式執行的啟用工具。**啟用方案的 `activitySummaryWriterVersion` 前，需另行完成具競態保護、可稽核、只允許已驗證範圍啟用的流程，並取得相應授權；不可手動批次開啟。
-- 啟用後狀態缺失、異動、過期或不一致時必須回退明細；稀疏人員資料可選擇直接讀取明細。若需回退整個方案，應使用未來經驗證的受控流程關閉讀取開關，保留原始明細、結案快照及既有權限。
+- 使用受控工具先預覽：`node scripts/activity-summary-gate.cjs --project PROJECT --brand BRAND --plan PLAN --action enable`。它會重讀來源、檢查每個範圍及人員筆數，並以單一交易確認活動與異動狀態；目前一個方案最多 150 個範圍，超過會安全停止，需另行設計分批啟用，不能強行略過。
+- 取得正式啟用授權並確認寫入器已部署後，指定 `--apply --writer-ready --operator OPERATOR --reason REASON --confirm PROJECT/BRAND/PLAN:enable`。`--writer-ready` 為人工核實聲明，並非自動檢測；切換與稽核紀錄在同一交易內提交。操作人員標籤是人工填寫，不是身分驗證；另以雲端稽核紀錄確認實際執行身分。
+- 回退先預覽：`node scripts/activity-summary-gate.cjs --project PROJECT --brand BRAND --plan PLAN --action disable`。取得相應授權後加上 `--apply --operator OPERATOR --reason REASON --confirm PROJECT/BRAND/PLAN:disable`，只關閉開關並寫入稽核，不修改明細或結案快照。
+- 啟用後狀態缺失、異動、過期或不一致時必須回退明細；稀疏人員資料可選擇直接讀取明細。
 - 實際節省需在正式系統量測整體讀寫與背景重建；單次文件數範例不能直接當成費用降幅。

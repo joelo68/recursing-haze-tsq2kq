@@ -106,5 +106,11 @@ jobs:
       - name: Run activity summary initialization emulator test
         run: GCLOUD_PROJECT=demo-activity-summary-init GOOGLE_APPLICATION_CREDENTIALS=/dev/null npx --yes firebase-tools@15.30.2 emulators:exec --project demo-activity-summary-init --only firestore "node tests/activitySummaryInitializer.emulator.cjs"
 
+      - name: Run activity summary gate emulator test
+        run: GCLOUD_PROJECT=demo-activity-summary-gate GOOGLE_APPLICATION_CREDENTIALS=/dev/null npx --yes firebase-tools@15.30.2 emulators:exec --project demo-activity-summary-gate --only firestore "node tests/activitySummaryGate.emulator.cjs"
+
+      - name: Run activity store summary fallback emulator test
+        run: GCLOUD_PROJECT=demo-activity-summary-store GOOGLE_APPLICATION_CREDENTIALS=/dev/null npx --yes firebase-tools@15.30.2 emulators:exec --project demo-activity-summary-store --only firestore "node tests/activitySummaryStoreReader.emulator.cjs"
+
       - name: Run annual analysis authorization and data emulator test
         run: npx --yes firebase-tools@15.30.2 emulators:exec --project demo-drcyj-activity-sales --only firestore,auth "node --test tests/therapistAnnualFirestoreEmulator.test.mjs tests/annualRewardFirestoreEmulator.emulator.cjs tests/therapistAnnualDirtyRepair.emulator.cjs tests/therapistAnnualDirtyRoles.emulator.mjs tests/therapistAnnualReadEfficiency.emulator.cjs"

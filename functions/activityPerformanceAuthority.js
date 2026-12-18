@@ -195,7 +195,7 @@ function createActivityPerformanceAuthorityFunctions({
         }).filter((row)=>row.data().operationalDate>=request.startDate && row.data().operationalDate<=request.endDate);
       } else {
         const scopedStores=context.storeIds ? availableStores.filter(id=>context.storeIds.has(normalizeStoreLifecycleCore(id))) : availableStores;
-        const summaryRows=await readStoreSummaries({db,planRef,plan,brandId:context.brandId,planId:planRef.id,startDate:request.startDate,endDate:request.endDate,storeIds:scopedStores});
+        const summaryRows=await readStoreSummaries({db,planRef,plan,planUpdateTime:planSnap.updateTime,brandId:context.brandId,planId:planRef.id,startDate:request.startDate,endDate:request.endDate,storeIds:scopedStores});
         if(summaryRows!==null) {visibleQuantities=summaryRows;dataSource='summary';}
         else {
           const quantitySnap = await planRef.collection("quantities")

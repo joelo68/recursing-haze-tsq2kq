@@ -5,11 +5,13 @@ function fullMonth(startDate,endDate) {
  const month=startDate.slice(0,7),[y,m]=month.split('-').map(Number),last=new Date(Date.UTC(y,m,0)).getUTCDate();
  return endDate===`${month}-${String(last).padStart(2,'0')}`;
 }
-async function readStoreSummaries({db,planRef,plan,brandId,planId,startDate,endDate,storeIds}) {
+async function readStoreSummaries({db,planRef,plan,planUpdateTime,brandId,planId,startDate,endDate,storeIds}) {
  if(plan?.activitySummaryWriterVersion!==1 || plan.status!=='published' || Array.isArray(plan.participationPeriods) || !fullMonth(startDate,endDate) || !Array.isArray(storeIds) || !storeIds.length)return null;
  const month=startDate.slice(0,7);
  try {
   return await db.runTransaction(async tx=>{
+   const latestPlan=await tx.get(planRef);
+   if(!latestPlan.exists || !planUpdateTime || !latestPlan.updateTime || !latestPlan.updateTime.isEqual(planUpdateTime) || latestPlan.data()?.activitySummaryWriterVersion!==1)return null;
    const result=[];let count=0;
    for(const storeId of storeIds){
     const key={kind:'store',storeId,month},id=markerId(key),scope={...key,brandId,planId};
