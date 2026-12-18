@@ -40,3 +40,10 @@ export const activityPerformanceErrorMessage = (error) => {
   if (["plan_missing", "plan_not_published", "performance_range_ineligible"].includes(code)) return "目前方案無法查看此期間的活動戰績。";
   return "活動戰績讀取失敗，請稍後再試。";
 };
+
+// Keep tied ranks together and place unreported stores after ranked results.
+export const sortPerformanceByRank = (rows = []) => [...rows].sort((a, b) => {
+  const left = a.rank == null ? Infinity : Number(a.rank);
+  const right = b.rank == null ? Infinity : Number(b.rank);
+  return left - right || 0;
+});
