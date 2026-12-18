@@ -41,6 +41,7 @@ function environment({ brandId = "cyj", roleId = "director", grants = ["view"], 
     requireFirebaseRequestAuth: async () => ({ ok: true, decoded: { drcyjIdentity: true, brandId, roleId, accountId: "director-1" } }),
     validateApplicationClaims: () => ({ ok: claims, mode: "application_identity" }),
     verifyTrustedApplicationActor: async () => ({ ok: trusted, actorAccountId: "director-1", actorRole: roleId, credential: { directorLevel: "super_admin" } }),
+    getBrandCollection: () => ({ where: () => ({ limit: () => ({ get: async () => ({ docs: [] }) }) }) }),
     getBrandSettingDoc: (_db, _brand, name) => ({ get: async () => ({ exists: true, data: () => name === "org_structure" ? { managers: { "director-1": ["台北"], other: ["台中"] } } : { manager: managerPage ? ["activity-plans"] : [], activitySalesActionsByRole: { [roleId]: grants } } }) }),
   });
   const call = async (body = {}) => {

@@ -1,11 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Card } from './SharedUI';
 import { Download } from 'lucide-react';
+import ActivityDataSource from './ActivityDataSource';
 
 export default function ActivityStaffPerformance({ plans = [], manageActivityPersonalAction, controls = null }) {
   const [planId, setPlanId] = useState('');
   const [storeId, setStoreId] = useState('');
   const [results, setResults] = useState(null);
+  const [sources, setSources] = useState([]);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const epoch = useRef(0);
@@ -14,10 +16,10 @@ export default function ActivityStaffPerformance({ plans = [], manageActivityPer
   useEffect(() => { if (!autoPlan.current && eligible.length === 1 && !planId) { autoPlan.current = true; setPlanId(eligible[0].id); } }, [eligible, planId]);
   const selectedPlan = eligible.find(p => p.id === planId);
   const stores = [...new Set([...(selectedPlan?.applicableStoreIds || []), ...(selectedPlan?.participationPeriods || []).map(period => period.storeId).filter(Boolean)])];
-  useEffect(() => { epoch.current++; setResults(null); setError(''); setBusy(false); }, [planId, storeId]);
+  useEffect(() => { epoch.current++; setResults(null); setSources([]); setError(''); setBusy(false); }, [planId, storeId]);
   const load = async () => {
     const current = ++epoch.current;
-    setBusy(true); setError(''); setResults(null);
+    setBusy(true); setError(''); setResults(null); setSources([]);
     try {
       const requested = storeId ? [storeId] : stores;
       if (!requested.length) throw Error('empty');
@@ -25,6 +27,7 @@ export default function ActivityStaffPerformance({ plans = [], manageActivityPer
       if (current !== epoch.current) return;
       const responses = result?.results;
       if (!result?.ok || !Array.isArray(responses) || responses.length !== requested.length || responses.some((r, i) => r.storeId !== requested[i] || !Array.isArray(r.ranking))) throw Error('invalid');
+      setSources(responses.map(r => r.dataSource));
       setResults(responses.flatMap((r, i) => r.ranking.map(person => ({ ...person, storeId: requested[i] }))));
     } catch { if (current === epoch.current) setError('無法讀取人員戰績，請確認活動及門市權限後重試。'); }
     finally { if (current === epoch.current) setBusy(false); }
@@ -60,7 +63,7 @@ export default function ActivityStaffPerformance({ plans = [], manageActivityPer
       <button type="button" className="rounded-xl border border-stone-200 px-4 py-3 text-sm font-bold text-stone-600 disabled:opacity-50 sm:col-span-2 lg:col-span-1" disabled={!planId || !stores.length || busy} onClick={load}>{busy ? '讀取中…' : '查看人員戰績'}</button>
     </div>
     {error && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
-    {results && <><div className="grid grid-cols-2 gap-3 md:grid-cols-4">{[
+    {results && <><ActivityDataSource sources={sources}/><div className="grid grid-cols-2 gap-3 md:grid-cols-4">{[
       ['活動銷售組數', totalQuantity == null ? '尚未回報' : totalQuantity.toLocaleString()],
       ['活動銷售金額（試算）', amount == null ? '—' : `$${amount.toLocaleString()}`],
       ['整體達成率', totalQuantity == null || !totalTarget ? '—' : `${(totalQuantity / totalTarget * 100).toFixed(1)}%`],

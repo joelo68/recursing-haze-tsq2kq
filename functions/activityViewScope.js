@@ -1,9 +1,10 @@
 "use strict";
 
 const { normalizeStoreLifecycleCore, detectStoreBrandFromName } = require("./storeLifecycle");
+const {normalizeComparableDelegation,resolveDelegationStores}=require("./managementDelegationAuthority");
 
 // Null means brand-wide. A missing or ambiguous assignment is never widened.
-async function resolveActivityViewScope({ db, brandId, roleId, accountId, verified, permissions, brandSetting, brandCollection, reader = null }) {
+async function resolveActivityViewScope({ db, brandId, roleId, accountId, verified, permissions, brandSetting, brandCollection, reader = null, includeDelegations = false, now = () => new Date() }) {
   if (roleId === "director") {
     const level = verified.credential?.isMasterCredential ? "super_admin" : verified.credential?.directorLevel;
     if (level === "super_admin") return null;
@@ -21,6 +22,23 @@ async function resolveActivityViewScope({ db, brandId, roleId, accountId, verifi
     if (matches.length !== 1 || !Array.isArray(managers[matches[0]])) throw new Error("store_scope_unavailable");
     const others = new Set(Object.entries(managers).filter(([name]) => name !== matches[0]).flatMap(([, values]) => Array.isArray(values) ? values.map(normalizeStoreLifecycleCore) : []));
     rawStores = managers[matches[0]].filter((name) => !others.has(normalizeStoreLifecycleCore(name)));
+    if (includeDelegations) {
+      const names=[...new Set([accountId,verified.actorName,verified.credential?.userName].filter(x=>typeof x==='string'&&x.trim()))];
+      const collection=brandCollection(db,brandId,'management_delegations');
+      const queries=names.flatMap(name=>[collection.where('delegateId','==',name).limit(101),collection.where('delegateName','==',name).limit(101)]);
+      const snapshots=await Promise.all(queries.map(query=>reader?reader.get(query):query.get()));
+      if(snapshots.some(snap=>snap.docs.length>100))throw new Error('store_scope_unavailable');
+      const seen=new Set(),today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(now());
+      for(const doc of snapshots.flatMap(snap=>snap.docs)){
+        if(seen.has(doc.id))continue;seen.add(doc.id);
+        const raw=doc.data()||{},d=normalizeComparableDelegation(raw,doc.id);
+        if((raw.brandId && raw.brandId!==brandId) || d.type!=='regional_manager' || d.principalRole!=='manager' || d.delegateRole!=='manager' || !names.some(name=>name===d.delegateId||name===d.delegateName) || !['active','scheduled'].includes(d.status) || d.endedEarly || d.endedAtText || !d.startDate || !d.endDate || d.startDate>today || d.endDate<today || raw.permissions?.viewOperations!==true)continue;
+        const principalStores=Array.isArray(managers[d.principalName])?managers[d.principalName]:[];
+        const rawScope=[...(Array.isArray(raw.storeNames)?raw.storeNames:[]),...(Array.isArray(raw.principalStoreSnapshot)?raw.principalStoreSnapshot:[]),...principalStores];
+        if(rawScope.some(name=>detectStoreBrandFromName(name) && detectStoreBrandFromName(name)!==brandId))continue;
+        rawStores.push(...resolveDelegationStores(d,managers,[]));
+      }
+    }
   } else if (roleId === "store") {
     rawStores = verified.credential?.stores || [];
   } else if (roleId === "therapist") {

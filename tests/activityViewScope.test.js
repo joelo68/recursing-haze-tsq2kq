@@ -35,3 +35,16 @@ test("view permission unchecked denies every non-super role despite page access"
   await assert.rejects(resolveActivityViewScope(director), /action_permission_denied/);
   assert.equal(await resolveActivityViewScope({ ...director, verified: { credential: { directorLevel: "super_admin" } } }), null);
 });
+
+test('manager may view only active delegated stores in same brand, never widen writes',async()=>{
+ const records=[
+  {id:'ok',brandId:'cyj',type:'regional_manager',principalRole:'manager',principalId:'other',principalName:'other',delegateRole:'manager',delegateId:'person',delegateName:'person',scopeMode:'selected_stores',storeNames:['台中'],startDate:'2026-01-01',endDate:'2026-12-31',status:'active',permissions:{viewOperations:true}},
+  {id:'expired',brandId:'cyj',type:'regional_manager',principalRole:'manager',delegateRole:'manager',delegateId:'person',scopeMode:'selected_stores',storeNames:['高雄'],startDate:'2025-01-01',endDate:'2025-12-31',status:'active',permissions:{viewOperations:true}},
+  {id:'ended',brandId:'cyj',type:'regional_manager',principalRole:'manager',delegateRole:'manager',delegateId:'person',scopeMode:'selected_stores',storeNames:['板橋'],startDate:'2026-01-01',endDate:'2026-12-31',status:'active',endedEarly:true,permissions:{viewOperations:true}},
+  {id:'foreign',brandId:'anniu',type:'regional_manager',principalRole:'manager',delegateRole:'manager',delegateId:'person',scopeMode:'selected_stores',storeNames:['新竹'],startDate:'2026-01-01',endDate:'2026-12-31',status:'active',permissions:{viewOperations:true}},
+  {id:'denied',brandId:'cyj',type:'regional_manager',principalRole:'manager',delegateRole:'manager',delegateId:'person',scopeMode:'selected_stores',storeNames:['桃園'],startDate:'2026-01-01',endDate:'2026-12-31',status:'active',permissions:{viewOperations:false}},
+ ];
+ const ctx=make('manager',{userName:'person'});ctx.now=()=>new Date('2026-12-18T04:00:00Z');ctx.brandCollection=()=>({where:(field,_op,value)=>({limit:()=>({get:async()=>({docs:records.filter(x=>x[field]===value).map(x=>({id:x.id,data:()=>x}))})})})});
+ assert.deepEqual([...await resolveActivityViewScope({...ctx,includeDelegations:true})],['台北','台中']);
+ assert.deepEqual([...await resolveActivityViewScope({...ctx,includeDelegations:false})],['台北']);
+});

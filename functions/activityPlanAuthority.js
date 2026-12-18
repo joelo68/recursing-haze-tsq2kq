@@ -170,7 +170,7 @@ async function resolveContext({ req, admin, db, action, requireAuth = requireFir
     const fresh = freshSnap.exists ? freshSnap.data() || {} : {};
     const freshGrants = resolveVerifiedActivityGrants(fresh, roleId, verified);
     if ((action !== "view" && !freshGrants.includes(action)) || extraActions.some((required) => !freshGrants.includes(required))) throw new PlanError("action_permission_denied", "目前帳號未開放此活動功能。", 403);
-    try { return await resolveActivityViewScope({ db, brandId: claimedBrand, roleId, accountId, verified, permissions: fresh, brandSetting, brandCollection, reader }); }
+    try { return await resolveActivityViewScope({ db, brandId: claimedBrand, roleId, accountId, verified, permissions: fresh, brandSetting, brandCollection, reader, includeDelegations: action === "view" }); }
     catch (error) { throw new PlanError(error.message === "action_permission_denied" ? "action_permission_denied" : "store_scope_unavailable", "無法確認活動查看權限或門市範圍。", 403); }
   };
   const viewScope = await readScope();

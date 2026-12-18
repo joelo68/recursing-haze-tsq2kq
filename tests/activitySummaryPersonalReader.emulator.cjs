@@ -1,0 +1,25 @@
+'use strict';
+if(process.env.FIRESTORE_EMULATOR_HOST!=='127.0.0.1:38080'||process.env.GCLOUD_PROJECT!=='demo-activity-summary-personal')throw Error('isolated emulator required');
+const assert=require('node:assert/strict');
+const admin=require('../functions/node_modules/firebase-admin');
+const {createActivitySummaryRepository}=require('../functions/activitySummaryRepository.cjs');
+const {certifyPersonalSourceCount}=require('../functions/activitySummaryCountCertification.cjs');
+const {createFirestorePersonalActivityHandler}=require('../functions/activityPersonalFirestoreRepository.cjs');
+const {markActivitySummaryDirty}=require('../functions/activitySummaryLifecycle.cjs');
+admin.initializeApp({projectId:process.env.GCLOUD_PROJECT});const db=admin.firestore();
+(async()=>{
+ const brandId='cyj',planId=`test_${Date.now()}`,planRef=db.collection('artifacts/default-app-id/public/data/activity_sales/v1/plans').doc(planId),staff=db.collection(`fixture_${planId}`);
+ await planRef.set({brandId,status:'published',startDate:'2026-01-01',endDate:'2026-01-31',applicableStoreIds:['A']});
+ await staff.doc('p').set({name:'P',store:'A',onboardDate:'2020-01-01',isActive:true});
+ const batch=db.batch();for(let d=1;d<=20;d++){const operationalDate=`2026-01-${String(d).padStart(2,'0')}`;batch.set(planRef.collection('personal_quantities').doc(`d${d}`),{brandId,planId,storeId:'A',accountId:'p',accountName:'P',operationalDate,quantity:1});}await batch.commit();
+ const handler=createFirestorePersonalActivityHandler({db,verifyActor:async()=>({verified:true,brandId,accountId:'boss',roleId:'director'}),readAuthorization:async()=>({permissions:{pageAllowed:true},scope:null}),brandCollection:()=>staff,normalizeStore:x=>x||'',serverTimestamp:()=>new Date()});
+ const request={operation:'read_many',brandId,planId,storeIds:['A']};
+ const legacy=await handler(request,{});assert.equal(legacy.results[0].ranking[0].reportedQuantity,20);
+ const repo=createActivitySummaryRepository({db,planRef,brandId,planId}),key={kind:'personal',storeId:'A',month:'2026-01'};await repo.initializeIfMissing(key);assert.equal((await repo.rebuild(key)).rebuilt,true);assert.equal(await certifyPersonalSourceCount({db,planRef,brandId,planId,storeId:'A',months:['2026-01'],writerGenerationReady:true}),20);await planRef.update({activitySummaryWriterVersion:1});
+ const actual=await handler(request,{});assert.equal(legacy.results[0].dataSource,'detail');assert.equal(actual.results[0].dataSource,'summary');assert.deepEqual(actual.results[0].ranking,legacy.results[0].ranking);
+ await db.runTransaction(async tx=>{tx.update(planRef.collection('personal_quantities').doc('d1'),{quantity:4});markActivitySummaryDirty({transaction:tx,planRef,brandId,planId,storeId:'A',operationalDate:'2026-01-01',personal:true})});
+ const fallback=await handler(request,{});assert.equal(fallback.results[0].dataSource,'detail');assert.equal(fallback.results[0].ranking[0].reportedQuantity,23);
+ await repo.rebuild(key);const rebuilt=await handler(request,{});assert.equal(rebuilt.results[0].dataSource,'summary');assert.deepEqual(rebuilt.results[0].ranking,fallback.results[0].ranking);
+ console.log('isolated personal endpoint: canonical and summary results match, dirty fallback and rebuild correct; one-month candidate reads 2 docs instead of 20 report docs (excluding shared reads)');
+ await admin.app().delete();
+})().catch(async e=>{console.error(e);await admin.app().delete();process.exitCode=1});
