@@ -14,7 +14,7 @@ import {
 import { parseNumber, formatNumber, toStandardDateFormat, sortManagerNames, sortStoreNames, sortManagersByOrgOrder, sortStoresByOrgOrder } from "../utils/helpers";
 import { calculateTherapistReportTotalRevenue, isAnniuTherapistReportBrand } from "../utils/therapistReportContract";
 import { classifyDailyReportDate, formatReportMonthDay, getCurrentTaipeiReportDate } from "../utils/dailyReportDateSafety";
-import { activityQuantityAmount, applyActivityQuantitySave, buildActivityQuantitySaveRequest, makeActivityQuantityContextKey, mergeActivityQuantityContext, normalizeActivityQuantityInput } from "../utils/activityQuantityUI";
+import { activityQuantityAmount, activityQuantitySubmissionRows, applyActivityQuantitySave, buildActivityQuantitySaveRequest, makeActivityQuantityContextKey, mergeActivityQuantityContext, normalizeActivityQuantityInput } from "../utils/activityQuantityUI";
 import { normalizeStoreLifecycleCore } from "../utils/storeLifecycle.js";
 import { parseStoreDailyReportPreflight, buildStoreDailyReportSubmit, validateStoreDailyReportReadback } from "../utils/dailyReportWriterClient.mjs";
 import { AppContext } from "../AppContext";
@@ -27,18 +27,18 @@ const getReportTodayString = () => getCurrentTaipeiReportDate();
 // Store report prepare/submit is authorized by the Backend. No client-side
 // cross-store daily_reports scan, persistent listener, or polling.
 
-const buildDateSafetyBlock = (decision) => {
+const buildDateSafetyBlock = (decision, kind = "日報") => {
   if (decision?.status === "SAME_DAY_BEFORE_CUTOFF") {
     return {
-      title: "目前尚未到當日日報回報時間",
-      message: `現在是台北時間 ${decision.taipeiTimeText}。下午 3:00 前不可送出 ${decision.selectedDate} 當日日報，請重新確認回報日期。`,
-      hint: "如果你要補登先前的業績，請先選擇正確的歷史日期。",
+      title: `目前尚未到當日${kind}回報時間`,
+      message: `現在是台北時間 ${decision.taipeiTimeText}。下午 3:00 前不可送出 ${decision.selectedDate} 當日${kind}，請重新確認回報日期。`,
+      hint: `如果你要補登先前的${kind === "日報" ? "業績" : "活動成績"}，請先選擇正確的歷史日期。`,
     };
   }
 
   if (decision?.status === "FUTURE_DATE") {
     return {
-      title: "不可填寫未來日期的日報",
+      title: `不可填寫未來日期的${kind}`,
       message: `${decision.selectedDate || "目前選擇的日期"} 尚未進入可回報日期範圍，請重新確認日期。`,
       hint: `目前可回報日期上限為 ${decision.reportDate}。`,
     };
@@ -134,6 +134,9 @@ const StoreInputView = () => {
   const [activityQuantityData, setActivityQuantityData] = useState({ contextKey: "", rows: {} });
   const [activityQuantityLoadState, setActivityQuantityLoadState] = useState("idle");
   const [activityQuantityError, setActivityQuantityError] = useState("");
+  const [activityConfirmRows, setActivityConfirmRows] = useState(null);
+  const [activitySubmitting, setActivitySubmitting] = useState(false);
+  const [activityDateWarning, setActivityDateWarning] = useState(false);
   const activityQuantityEpochRef = useRef(0);
   
   const LABELS = {
@@ -155,6 +158,8 @@ const StoreInputView = () => {
     setExistingReportId(null);
     setShowConfirmModal(false);
     setShowDateWarningModal(false);
+    setActivityConfirmRows(null);
+    setActivityDateWarning(false);
   }, [reportScopeKey]);
 
   const brandPrefix = useMemo(() => {
@@ -356,9 +361,9 @@ const StoreInputView = () => {
     }));
   };
 
-  const saveActivityQuantity = async (planId, { silent = false } = {}) => {
+  const saveActivityQuantity = async (planId, { silent = false, submittedRow = null } = {}) => {
     const contextKey = activityQuantityContextKey;
-    const row = activityQuantityRows[planId];
+    const row = submittedRow || activityQuantityRows[planId];
     const prepared = buildActivityQuantitySaveRequest({ row, context: activityQuantityContext });
     if (!prepared) return false;
     setActivityQuantityData((previous) => previous.contextKey !== contextKey ? previous : ({
@@ -374,7 +379,7 @@ const StoreInputView = () => {
         ...previous,
         rows: {
           ...previous.rows,
-          [planId]: applyActivityQuantitySave(previous.rows[planId], saved, row.draft),
+          [planId]: applyActivityQuantitySave(previous.rows[planId], saved, previous.rows[planId].draft),
         },
       }));
       if (!silent) showToast("活動銷售組數已儲存", "success");
@@ -392,15 +397,29 @@ const StoreInputView = () => {
     }
   };
 
-  const saveAllActivityQuantities = async () => {
-    const rows = Object.values(activityQuantityRows).filter((row) => row.dirty && row.draft !== "" && row.saveState !== "saving");
-    if (!rows.length) return;
-    let saved = 0;
-    for (const row of rows) {
-      if (await saveActivityQuantity(row.activityPlanId, { silent: true })) saved += 1;
+  const confirmActivityQuantities = () => {
+    const decision = classifyDailyReportDate(inputDate);
+    if (!decision.allowed) { setDateSafetyBlock(buildDateSafetyBlock(decision, "活動成績")); return; }
+    const rows = activityQuantitySubmissionRows(activityQuantityRows);
+    if (rows.length && activityQuantityLoadState === "ready") {
+      setActivityConfirmRows({ scopeKey: activityQuantityContextKey, rows });
+      if (decision.status === "BACKFILL") setActivityDateWarning(true);
     }
-    if (saved === rows.length) showToast(`已儲存全部 ${saved} 筆活動銷售組數`, "success");
-    else showToast(`${saved}/${rows.length} 筆活動銷售組數已儲存；其餘請依提示處理。`, "error");
+  };
+
+  const saveAllActivityQuantities = async () => {
+    if (activitySubmitting || !isOnline || activityConfirmRows?.scopeKey !== activityQuantityContextKey) return;
+    const decision = classifyDailyReportDate(inputDate);
+    if (!decision.allowed) { setActivityConfirmRows(null); setDateSafetyBlock(buildDateSafetyBlock(decision, "活動成績")); return; }
+    const rows = activityConfirmRows.rows;
+    setActivitySubmitting(true);
+    let saved = 0;
+    try {
+      for (const row of rows) if (await saveActivityQuantity(row.activityPlanId, { silent: true, submittedRow: row })) saved += 1;
+      setActivityConfirmRows(null);
+      if (saved === rows.length) showToast(`已提交 ${saved} 筆活動成績`, "success");
+      else showToast(`${saved}/${rows.length} 筆活動成績已提交；其餘請依提示處理。`, "error");
+    } finally { setActivitySubmitting(false); }
   };
 
   const handleReset = () => {
@@ -667,13 +686,35 @@ const StoreInputView = () => {
           </div>
         </div>
 
-        <section className="border-t border-sky-100 pt-6 space-y-4">
+
+        <div className="flex gap-4 pt-4 border-t border-stone-100">
+          <button onClick={handleReset} className="px-6 py-4 bg-stone-100 text-stone-500 rounded-xl hover:bg-stone-200 transition-colors"><RotateCcw size={20} /></button>
+
+          <button
+            onClick={handlePreSubmit}
+            disabled={isSubmitting || isResolvingReport || !isOnline}
+            className={`flex-1 py-4 rounded-xl font-bold shadow-xl transition-all active:scale-95 disabled:opacity-70 flex justify-center items-center gap-2
+              ${!isOnline ? 'bg-stone-300 text-stone-500 cursor-not-allowed shadow-none' : 'bg-gradient-to-r from-amber-400 via-orange-400 to-orange-500 text-white shadow-orange-200/70 hover:from-amber-500 hover:to-orange-600'}
+            `}
+          >
+            {!isOnline ? (
+              <><WifiOff className="animate-pulse" size={20}/> 離線鎖定中</>
+            ) : isSubmitting || isResolvingReport ? (
+              <><Activity className="animate-spin" size={20}/>{isResolvingReport ? "確認舊日報中..." : "強制驗證與提交中..."}</>
+            ) : (
+              "提交日報"
+            )}
+          </button>
+        </div>
+      </div>
+
+        <section className="bg-white p-6 rounded-2xl border border-stone-200 shadow-lg space-y-4">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <h4 className="text-sm font-black text-sky-800 flex items-center gap-2"><Calculator size={16}/> 活動銷售回報</h4>
+              <h3 className="text-lg font-bold text-stone-700 flex items-center gap-2"><Calculator size={20} className="text-sky-700"/> 活動銷售回報</h3>
               <p className="text-xs text-stone-500 mt-1">依目前品牌、店家與回報日期讀取；活動銷售組數會獨立保存，不影響本張日報的財務業績。</p>
             </div>
-            {selectedStore && <div className="flex shrink-0 gap-2"><button type="button" onClick={() => { if (Object.values(activityQuantityRows).some((row) => row.dirty) && !window.confirm("重新讀取會清除尚未儲存的活動組數，確定繼續嗎？")) return; loadActivityQuantityContext({ replaceDrafts: true }); }} disabled={activityQuantityLoadState === "loading" || !isOnline || Object.values(activityQuantityRows).some((row) => row.saveState === "saving")} className="text-xs font-bold px-3 py-2 rounded-lg border border-sky-200 text-sky-700 hover:bg-sky-50 disabled:opacity-50">重新讀取</button><button type="button" onClick={saveAllActivityQuantities} disabled={!isOnline || Object.values(activityQuantityRows).some((row) => row.saveState === "saving") || !Object.values(activityQuantityRows).some((row) => row.dirty && row.draft !== "")} className="text-xs font-bold px-3 py-2 rounded-lg bg-sky-700 text-white hover:bg-sky-800 disabled:opacity-50">儲存全部活動銷售</button></div>}
+
           </div>
 
           {!selectedStore ? (
@@ -700,49 +741,47 @@ const StoreInputView = () => {
                       <p className="mt-1">以上為參考；門市戰績以主管儲存的總組數為準。</p>
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
-                      <label className="text-xs font-bold text-stone-500">當日銷售組數<input value={row.draft} disabled={row.saveState === "saving"} onChange={(event) => updateActivityQuantityDraft(row.activityPlanId, event.target.value)} inputMode="numeric" pattern="[0-9]*" placeholder="留白＝未申報；0＝有效申報" className="mt-1 w-full border-2 border-sky-100 bg-white p-2.5 rounded-lg outline-none focus:border-sky-400" /></label>
+                      <label className="text-xs font-bold text-stone-500">當日銷售組數<input value={row.draft} disabled={row.saveState === "saving"} onChange={(event) => updateActivityQuantityDraft(row.activityPlanId, event.target.value)} inputMode="numeric" pattern="[0-9]*" placeholder="0" className="mt-1 w-full border-2 border-sky-100 bg-white p-2.5 rounded-lg outline-none focus:border-sky-400" /></label>
                       <div className="text-xs font-bold text-stone-500">活動換算金額<div className="mt-1 min-h-11 bg-white rounded-lg border border-sky-100 p-2.5 text-sm text-sky-800">{amount === null ? "未申報" : `$${formatNumber(amount)}`}</div></div>
                     </div>
                     {row.saveState === "saved" && <p className="text-xs font-bold text-emerald-700">已獨立保存；日報財務資料尚未提交。</p>}
-                    {row.saveState === "conflict" && <p className="text-xs font-bold text-rose-700">{row.saveError} 請按「重新讀取」取得目前版本；未儲存輸入不會自動覆蓋。</p>}
+                    {row.saveState === "conflict" && <p className="text-xs font-bold text-rose-700">{row.saveError} 請按下方重新讀取圖示取得目前版本；未儲存輸入不會自動覆蓋。</p>}
                     {row.saveState === "error" && <p className="text-xs font-bold text-rose-700">{row.saveError} 可修正後以相同安全重試識別重新保存。</p>}
-                    {row.draft === "" && <p className="text-xs text-stone-400">留白不會送出任何活動申報。</p>}
+                    <p className="text-xs text-stone-500">{row.recordExists ? `已回報 ${row.quantity} 組` : "尚未回報；提交活動成績後，空白將記為 0 組。"}</p>
                   </div>
                 );
               })}
             </div>
           )}
+          <div className="flex gap-4 pt-4 border-t border-stone-100">
+            <button type="button" aria-label="重新讀取活動成績" title="重新讀取活動成績" onClick={() => { if (Object.values(activityQuantityRows).some((row) => row.dirty) && !window.confirm("重新讀取會清除尚未儲存的活動組數，確定繼續嗎？")) return; loadActivityQuantityContext({ replaceDrafts: true }); }} disabled={!selectedStore || activityQuantityLoadState === "loading" || !isOnline || activitySubmitting || Object.values(activityQuantityRows).some((row) => row.saveState === "saving")} className="px-6 py-4 bg-stone-100 text-stone-500 rounded-xl hover:bg-stone-200 transition-colors disabled:opacity-50"><RotateCcw size={20} /></button>
+            <button type="button" onClick={confirmActivityQuantities} disabled={!isOnline || activityQuantityLoadState !== "ready" || activitySubmitting || !activityQuantitySubmissionRows(activityQuantityRows).length} className="flex-1 py-4 rounded-xl font-bold shadow-xl bg-gradient-to-r from-teal-400 via-emerald-500 to-teal-600 text-white shadow-teal-200/70 hover:from-teal-500 hover:to-teal-700 transition-all disabled:opacity-50">提交活動成績</button>
+          </div>
         </section>
 
-        <div className="flex gap-4 pt-4 border-t border-stone-100">
-          <button onClick={handleReset} className="px-6 py-4 bg-stone-100 text-stone-500 rounded-xl hover:bg-stone-200 transition-colors"><RotateCcw size={20} /></button>
-          
-          <button 
-            onClick={handlePreSubmit} 
-            disabled={isSubmitting || isResolvingReport || !isOnline}
-            className={`flex-1 py-4 rounded-xl font-bold shadow-xl transition-all active:scale-95 disabled:opacity-70 flex justify-center items-center gap-2
-              ${!isOnline ? 'bg-stone-300 text-stone-500 cursor-not-allowed shadow-none' : 'bg-stone-800 text-white hover:bg-stone-900'}
-            `}
-          >
-            {!isOnline ? (
-              <><WifiOff className="animate-pulse" size={20}/> 離線鎖定中</>
-            ) : isSubmitting || isResolvingReport ? (
-              <><Activity className="animate-spin" size={20}/>{isResolvingReport ? "確認舊日報中..." : "強制驗證與提交中..."}</>
-            ) : (
-              "提交日報"
-            )}
-          </button>
-        </div>
-      </div>
 
-      {showDateWarningModal && (
+      {activityConfirmRows && !activityDateWarning && (
+        <div className="fixed inset-0 z-[999] flex items-center justify-center p-4 bg-stone-900/60 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label="確認提交活動成績">
+          <div className="bg-white rounded-2xl shadow-xl w-full max-w-md overflow-hidden animate-in zoom-in-95">
+            <div className="bg-teal-600 p-4 flex justify-between items-center"><h3 className="text-white font-bold flex gap-2"><AlertCircle/> {isBackfillDate ? "補登活動成績確認" : "確認提交活動成績"}</h3><button type="button" aria-label="關閉" onClick={()=>setActivityConfirmRows(null)} disabled={activitySubmitting}><X className="text-white"/></button></div>
+            <div className="p-6 space-y-4">
+              {isBackfillDate && <div className="bg-rose-50 border border-rose-200 rounded-xl p-3 text-rose-700 font-black text-center">你正在補登 {inputDate} 活動成績；送出後資料會記在 {inputDate}。</div>}
+              <div className="bg-stone-50 p-4 rounded-xl space-y-2"><div className="flex justify-between font-bold text-stone-700"><span>日期</span><span>{inputDate}</span></div><div className="flex justify-between font-bold text-stone-700"><span>店家</span><span>{selectedStore}</span></div><div className="border-t pt-2 space-y-2 max-h-52 overflow-y-auto">{activityConfirmRows.rows.map(row=><div key={row.activityPlanId} className="flex justify-between gap-3 text-sm font-bold text-teal-800"><span>{row.activityName}</span><span>{row.recordExists ? `${row.quantity} → ` : "尚未回報 → "}{row.draft} 組</span></div>)}</div></div>
+              <p className="text-sm text-sky-800 font-bold bg-sky-50 p-3 rounded">此操作只更新活動組數，不會提交或修改店務日報。</p>
+              <div className="flex gap-3 pt-2"><button type="button" onClick={()=>setActivityConfirmRows(null)} disabled={activitySubmitting} className="flex-1 py-3 border rounded-xl font-bold text-stone-500 hover:bg-stone-50 disabled:opacity-50">重新檢查</button><button type="button" onClick={saveAllActivityQuantities} disabled={activitySubmitting} className="flex-1 py-3 bg-teal-600 text-white rounded-xl font-bold hover:bg-teal-700 disabled:opacity-70">{activitySubmitting ? "提交中…" : isBackfillDate ? `確認補登 ${formatReportMonthDay(inputDate)} 活動成績` : "確認提交活動成績"}</button></div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {(showDateWarningModal || activityDateWarning) && (
         <div className="fixed inset-0 z-[1000] flex items-center justify-center p-4 bg-stone-900/80 backdrop-blur-sm">
           <div className="bg-white rounded-3xl shadow-2xl w-full max-w-sm overflow-hidden animate-in zoom-in-95 border-4 border-rose-100">
-            <div className="bg-rose-500 p-6 flex flex-col items-center text-center"><div className="bg-white/20 p-3 rounded-full mb-3"><Calendar size={32} className="text-white"/></div><h3 className="text-white text-xl font-extrabold tracking-wide">補登日報日期確認</h3></div>
+            <div className="bg-rose-500 p-6 flex flex-col items-center text-center"><div className="bg-white/20 p-3 rounded-full mb-3"><Calendar size={32} className="text-white"/></div><h3 className="text-white text-xl font-extrabold tracking-wide">補登{activityDateWarning ? "活動成績" : "日報"}日期確認</h3></div>
             <div className="p-6 space-y-6 text-center">
               <div><p className="text-stone-500 font-bold mb-1">您選擇的回報日期是</p><p className="text-3xl font-mono font-black text-rose-600">{inputDate}</p></div>
-              <div className="bg-rose-50 p-4 rounded-xl border border-rose-100 text-left"><p className="flex items-start gap-2 text-rose-800 text-sm font-bold"><AlertTriangle size={18} className="shrink-0 mt-0.5"/><span>你正在補登 <u>{inputDate}</u> 日報；目前回報日為 {today}。本次資料會寫入 {inputDate}，不是目前回報日。{existingReportId && (<span className="block mt-2 pt-2 border-t border-rose-200 text-rose-600">⚠️ 注意：該日期已有日報紀錄，繼續提交將會 <span className="underline font-black">覆蓋舊資料</span>！</span>)}</span></p></div>
-              <div className="flex gap-3"><button onClick={() => setShowDateWarningModal(false)} className="flex-1 py-3.5 bg-stone-100 text-stone-500 rounded-xl font-bold hover:bg-stone-200 transition-colors">取消</button><button onClick={handleDateWarningConfirm} className="flex-1 py-3.5 bg-rose-600 text-white rounded-xl font-bold hover:bg-rose-700 shadow-lg shadow-rose-200 transition-all active:scale-95">確認補登日期</button></div>
+              <div className="bg-rose-50 p-4 rounded-xl border border-rose-100 text-left"><p className="flex items-start gap-2 text-rose-800 text-sm font-bold"><AlertTriangle size={18} className="shrink-0 mt-0.5"/><span>你正在補登 <u>{inputDate}</u> {activityDateWarning ? "活動成績" : "日報"}；目前回報日為 {today}。本次資料會寫入 {inputDate}，不是目前回報日。{(activityDateWarning ? activityConfirmRows?.rows.some(row => row.recordExists) : existingReportId) && (<span className="block mt-2 pt-2 border-t border-rose-200 text-rose-600">⚠️ 注意：該日期已有{activityDateWarning ? "活動回報" : "日報"}紀錄，繼續提交將會 <span className="underline font-black">更新舊資料</span>！</span>)}</span></p></div>
+              <div className="flex gap-3"><button onClick={() => { if (activityDateWarning) { setActivityDateWarning(false); setActivityConfirmRows(null); } else setShowDateWarningModal(false); }} className="flex-1 py-3.5 bg-stone-100 text-stone-500 rounded-xl font-bold hover:bg-stone-200 transition-colors">取消</button><button onClick={activityDateWarning ? () => setActivityDateWarning(false) : handleDateWarningConfirm} className="flex-1 py-3.5 bg-rose-600 text-white rounded-xl font-bold hover:bg-rose-700 shadow-lg shadow-rose-200 transition-all active:scale-95">確認補登日期</button></div>
             </div>
           </div>
         </div>
@@ -753,14 +792,14 @@ const StoreInputView = () => {
       {showConfirmModal && (
         <div className="fixed inset-0 z-[999] flex items-center justify-center p-4 bg-stone-900/60 backdrop-blur-sm">
           <div className="bg-white rounded-2xl shadow-xl w-full max-w-md overflow-hidden animate-in zoom-in-95">
-            <div className="bg-amber-400 p-4 flex justify-between items-center"><h3 className="text-white font-bold flex gap-2"><AlertCircle/> {isBackfillDate ? "補登日報確認" : "確認提交"}</h3><button onClick={()=>setShowConfirmModal(false)}><X className="text-white"/></button></div>
+            <div className="bg-amber-400 p-4 flex justify-between items-center"><h3 className="text-white font-bold flex gap-2"><AlertCircle/> {isBackfillDate ? "補登日報確認" : "確認提交日報"}</h3><button onClick={()=>setShowConfirmModal(false)}><X className="text-white"/></button></div>
             <div className="p-6 space-y-4">
               {isBackfillDate && <div className="bg-rose-50 border border-rose-200 rounded-xl p-3 text-rose-700 font-black text-center">你正在補登 {inputDate} 日報；送出後資料會記在 {inputDate}。</div>}
-              <div className="bg-stone-50 p-4 rounded-xl space-y-2"><div className="flex justify-between font-bold text-stone-700"><span>日期</span><span>{inputDate}</span></div><div className="flex justify-between font-bold text-stone-700"><span>店家</span><span>{selectedStore}</span></div><div className="flex justify-between font-bold text-amber-600 border-t pt-2"><span>現金業績</span><span>${formData.cash}</span></div><div className="flex justify-between font-bold text-indigo-600"><span>總權責</span><span>${formData.accrual}</span></div></div>
-              {existingReportId && <p className="text-xs text-rose-500 font-bold bg-rose-50 p-2 rounded">⚠️ 提醒：資料將覆蓋當日舊紀錄。</p>}
+              <div className="bg-stone-50 p-4 rounded-xl space-y-2"><div className="flex justify-between font-bold text-stone-700"><span>日期</span><span>{inputDate}</span></div><div className="flex justify-between font-bold text-stone-700"><span>店家</span><span>{selectedStore}</span></div><div className="flex justify-between font-bold text-amber-600 border-t pt-2"><span>現金業績</span><span>${formData.cash || "0"}</span></div><div className="flex justify-between font-bold text-indigo-600"><span>總權責</span><span>${formData.accrual || "0"}</span></div></div>
+              {existingReportId && <p className="text-sm text-rose-700 font-bold bg-rose-50 p-3 rounded">該日期已有日報，提交後將更新當日店務數據，包含目前顯示為 0 的欄位。</p>}<p className="text-sm text-sky-800 font-bold bg-sky-50 p-3 rounded">此操作只提交店務日報，不會提交活動成績。</p>
               <div className="flex gap-3 pt-2">
-                <button onClick={()=>setShowConfirmModal(false)} disabled={isSubmitting} className="flex-1 py-3 border rounded-xl font-bold text-stone-500 hover:bg-stone-50 disabled:opacity-50">返回</button>
-                <button onClick={handleFinalSubmit} disabled={isSubmitting || !isOnline} className="flex-1 py-3 bg-stone-800 text-white rounded-xl font-bold hover:bg-stone-900 disabled:opacity-70 flex justify-center items-center gap-2">
+                <button onClick={()=>setShowConfirmModal(false)} disabled={isSubmitting} className="flex-1 py-3 border rounded-xl font-bold text-stone-500 hover:bg-stone-50 disabled:opacity-50">重新檢查</button>
+                <button onClick={handleFinalSubmit} disabled={isSubmitting || !isOnline} className="flex-1 py-3 bg-amber-500 text-white rounded-xl font-bold hover:bg-amber-600 disabled:opacity-70 flex justify-center items-center gap-2">
                   {!isOnline ? <WifiOff size={20}/> : isSubmitting ? <Activity className="animate-spin" size={20}/> : isBackfillDate ? `確認補登 ${formatReportMonthDay(inputDate)} 日報` : "確認提交"}
                 </button>
               </div>

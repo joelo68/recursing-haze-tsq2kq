@@ -1,6 +1,7 @@
 'use strict';
 const crypto = require('node:crypto');
 const { createPersonalActivityService } = require('./activityPersonalService.cjs');
+const { isCurrentlyActiveTherapist } = require('./therapistAnnualAuthority.cjs');
 
 const MAX_EMPLOYEES = 500;
 const MAX_REPORTS = 5000;
@@ -25,6 +26,7 @@ function createFirestorePersonalActivityHandler({db,verifyActor,readAuthorizatio
     const auditRef=targetRef?.collection('audit').doc();
     const employeesQuery=brandCollection(db,request.brandId,'therapists').limit(MAX_EMPLOYEES+1);
     const reportsFor=storeId=>planRef.collection('personal_quantities').where('storeId','==',storeId).limit(MAX_REPORTS+1);
+    const today = new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
     const repo={transaction:fn=>db.runTransaction(async transaction=>{
       let authz;
       const checkAuth=async()=>authz || (authz=await readAuthorization({transaction,verified,brandId:request.brandId}));
@@ -33,7 +35,7 @@ function createFirestorePersonalActivityHandler({db,verifyActor,readAuthorizatio
         readPermissions:async()=> (await checkAuth()).permissions,
         readScope:async()=> (await checkAuth()).scope,
         readPlan:async()=>{const snap=await transaction.get(planRef); return snap.exists?snap.data():null},
-        readEmployees:async(_brand,storeId)=>{const snap=await transaction.get(employeesQuery);if(snap.docs.length>MAX_EMPLOYEES)throw new Error('employee_query_too_broad');return snap.docs.map(doc=>{const d=doc.data()||{};const store=normalizeStore(d.store||d.storeName||d.primaryStore||(Array.isArray(d.stores)?d.stores[0]:''));return {accountId:doc.id,name:String(d.name||d.displayName||doc.id).slice(0,120),storeId:store,active:d.isActive!==false && d.isResigned!==true && d.resigned!==true && !['resigned','離職','封存'].includes(String(d.status||'').toLowerCase())}}).filter(x=>x.active && (!storeId || x.storeId===storeId))},
+        readEmployees:async(_brand,storeId)=>{const snap=await transaction.get(employeesQuery);if(snap.docs.length>MAX_EMPLOYEES)throw new Error('employee_query_too_broad');return snap.docs.map(doc=>{const d=doc.data()||{};const store=normalizeStore(d.store||d.storeName||d.primaryStore||(Array.isArray(d.stores)?d.stores[0]:''));return {accountId:doc.id,name:String(d.name||d.displayName||doc.id).slice(0,120),storeId:store,active:isCurrentlyActiveTherapist(d,today)}}).filter(x=>x.active && (!storeId || x.storeId===storeId))},
         readTargets:async(_brand,_plan,storeId)=>{const snap=await transaction.get(targetFor(storeId));if(!snap.exists)return null;const data=snap.data();if(data.brandId!==request.brandId||data.planId!==request.planId||data.storeId!==storeId)throw new Error('personal_target_invalid');return data},
         readPersonalReports:async(_brand,_plan,storeId)=>{const snap=await transaction.get(reportsFor(storeId));if(snap.docs.length>MAX_REPORTS)throw new Error('personal_query_too_broad');return snap.docs.map(doc=>doc.data())},
         saveTargetsAndAudit:async({previous,next,actorId})=>{const record={...next,brandId:request.brandId,planId:request.planId,storeId:request.storeId,updatedBy:actorId,updatedAt:serverTimestamp()};transaction.set(targetRef,record);transaction.create(auditRef,{brandId:request.brandId,planId:request.planId,storeId:request.storeId,actorId,before:previous,after:{revision:next.revision,targets:next.targets},createdAt:serverTimestamp()})}

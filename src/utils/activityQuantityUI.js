@@ -22,6 +22,8 @@ export const applyActivityQuantitySave = (current, saved, submittedDraft) => {
     ...current,
     draft: changed ? current.draft : String(saved.quantity),
     revision: saved.revision,
+    recordExists: true,
+    quantity: saved.quantity,
     requestId: "",
     dirty: changed,
     saveState: changed ? "idle" : "saved",
@@ -74,4 +76,11 @@ export const buildActivityQuantitySaveRequest = ({ row, context, personal = fals
     },
     requestId,
   };
+};
+
+// Unreported activities display zero but remain unreported until explicitly submitted.
+export const activityQuantitySubmissionRows = rows => {
+  const available = Object.values(rows || {}).filter(row => row.saveState !== 'saving');
+  const changed = available.filter(row => row.dirty || row.recordExists !== true);
+  return (changed.length ? changed : available).map(row => ({ ...row, draft: row.draft === '' ? '0' : row.draft }));
 };

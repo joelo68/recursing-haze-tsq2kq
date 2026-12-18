@@ -67,3 +67,11 @@ test("the activity adapter stays outside the existing financial daily-report wri
   assert.match(source, /活動銷售回報/);
   assert.doesNotMatch(financialWriter, /activityQuantity|record_quantity|read_quantity_context/);
 });
+
+test('unreported activities submit explicit zero while existing unchanged records are skipped', async () => {
+  const {activityQuantitySubmissionRows,applyActivityQuantitySave}=await import('../src/utils/activityQuantityUI.js');
+  const rows={new:{activityPlanId:'new',draft:'',recordExists:false,dirty:false},existing:{activityPlanId:'existing',draft:'0',recordExists:true,dirty:false},changed:{activityPlanId:'changed',draft:'3',recordExists:true,dirty:true}};
+  assert.deepEqual(activityQuantitySubmissionRows(rows).map(r=>[r.activityPlanId,r.draft]),[['new','0'],['changed','3']]);
+  const saved=applyActivityQuantitySave(rows.new,{quantity:0,revision:1},'');
+  assert.equal(saved.recordExists,true);assert.equal(saved.draft,'0');assert.deepEqual(activityQuantitySubmissionRows({saved}).map(r=>[r.activityPlanId,r.draft]),[['new','0']]);
+});
