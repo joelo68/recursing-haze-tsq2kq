@@ -1,0 +1,7 @@
+'use strict';
+const {test}=require('node:test'),assert=require('node:assert/strict');
+const {parseArgs,expectedBuckets}=require('../scripts/activity-summary-initialize.cjs');
+const args=['--project','demo-local','--brand','cyj','--plan','p1'];const env={FIRESTORE_EMULATOR_HOST:'127.0.0.1:38080'};
+test('planning is the default and requires explicit local demo project for emulator',()=>{assert.equal(parseArgs(args,env).mode,'plan');assert.throws(()=>parseArgs(['--project','production','--brand','cyj','--plan','p1'],env),/demo/);assert.throws(()=>parseArgs(args,{FIRESTORE_EMULATOR_HOST:'remote:8080'}),/local/);assert.throws(()=>parseArgs(args,{}),/requires_emulator/)});
+test('applying requires both writer readiness and exact scope confirmation',()=>{for(const extra of [['--apply'],['--apply','--writer-ready'],['--apply','--writer-ready','--confirm','wrong']])assert.throws(()=>parseArgs([...args,...extra],env),/requires/);assert.equal(parseArgs([...args,'--apply','--writer-ready','--confirm','demo-local/cyj/p1'],env).mode,'apply')});
+test('expected buckets preserve reporting zero separately from absence',()=>{const map=expectedBuckets({brandId:'cyj',planId:'p1',storeRecords:[{brandId:'cyj',planId:'p1',storeId:'A',operationalDate:'2026-01-01',quantity:0,revision:1}],personalRecords:[]});const rows=map.get(JSON.stringify(['store','A','2026-01']));assert.equal(rows[0].quantity,0);assert.equal(rows[0].reportCount,1);assert.equal(map.has(JSON.stringify(['personal','A','2026-01'])),false)});

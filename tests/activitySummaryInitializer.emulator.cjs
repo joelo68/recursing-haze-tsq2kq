@@ -1,0 +1,21 @@
+'use strict';
+if(!/^127\.0\.0\.1:\d+$/.test(process.env.FIRESTORE_EMULATOR_HOST||'')||process.env.GCLOUD_PROJECT!=='demo-activity-summary-init')throw Error('isolated emulator required');
+const assert=require('node:assert/strict'),{execFileSync}=require('node:child_process'),admin=require('../functions/node_modules/firebase-admin');
+const {createRequire}=require('node:module');const {FieldPath}=createRequire(require.resolve('../functions/package.json'))('firebase-admin/firestore');const {run}=require('../scripts/activity-summary-initialize.cjs');const {markActivitySummaryDirty}=require('../functions/activitySummaryLifecycle.cjs');
+admin.initializeApp({projectId:process.env.GCLOUD_PROJECT});const db=admin.firestore();
+(async()=>{
+ const id=`formaltool_${Date.now()}`,p=db.collection('artifacts/default-app-id/public/data/activity_sales/v1/plans').doc(id);
+ await p.set({brandId:'cyj',status:'published',revision:1,startDate:'2026-01-15',endDate:'2026-02-10',applicableStoreIds:['A','B']});
+ await p.collection('quantities').doc('x').set({brandId:'cyj',planId:id,storeId:'A',operationalDate:'2026-01-20',quantity:0,revision:1});
+ await p.collection('personal_quantities').doc('x').set({brandId:'cyj',planId:id,storeId:'A',accountId:'p',accountName:'person',operationalDate:'2026-01-20',quantity:2});
+ const common=['scripts/activity-summary-initialize.cjs','--project',process.env.GCLOUD_PROJECT,'--brand','cyj','--plan',id];
+ const cli=args=>JSON.parse(execFileSync(process.execPath,[...common,...args],{env:process.env,encoding:'utf8'}));
+ const planned=cli([]);assert.equal(planned.mode,'plan');assert.equal(planned.bucketCount,8);assert.equal(planned.writesPerformed,false);assert.equal((await p.collection('summary_state').get()).size,0);
+ assert.throws(()=>cli(['--apply','--writer-ready','--confirm','wrong']),/Command failed/);assert.equal((await p.collection('summary_state').get()).size,0);
+ const applied=cli(['--apply','--writer-ready','--confirm',`${process.env.GCLOUD_PROJECT}/cyj/${id}`]);assert.equal(applied.reconciledBuckets,8);assert.equal(applied.certifiedStores,2);assert.equal(applied.gateChanged,false);assert.equal((await p.get()).data().activitySummaryWriterVersion,undefined);assert.equal((await p.collection('quantities').doc('x').get()).data().quantity,0);
+ const repeated=cli(['--apply','--writer-ready','--confirm',`${process.env.GCLOUD_PROJECT}/cyj/${id}`]);assert.equal(repeated.reconciledBuckets,8);assert.equal((await p.collection('summary_state').get()).size,8);
+ await assert.rejects(run({db,FieldPath,opts:{project:process.env.GCLOUD_PROJECT,brand:'cyj',plan:id,mode:'apply'},hooks:{afterInventory:()=>db.runTransaction(async tx=>{tx.update(p.collection('quantities').doc('x'),{quantity:4,revision:2});markActivitySummaryDirty({transaction:tx,planRef:p,brandId:'cyj',planId:id,storeId:'A',operationalDate:'2026-01-20',personal:false})})}}),/source_reconciliation_failed/);
+ assert.equal((await p.get()).data().activitySummaryWriterVersion,undefined);
+ await p.update({activitySummaryWriterVersion:1});assert.throws(()=>cli(['--apply','--writer-ready','--confirm',`${process.env.GCLOUD_PROJECT}/cyj/${id}`]),/Command failed/);assert.equal((await p.get()).data().activitySummaryWriterVersion,1);
+ console.log('isolated initialization: dry run, guard, 8 buckets, idempotency, concurrent correction fail closed; gate unchanged');await admin.app().delete();
+})().catch(async e=>{console.error(e);await admin.app().delete();process.exitCode=1});
