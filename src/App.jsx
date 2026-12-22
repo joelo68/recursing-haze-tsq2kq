@@ -1,3 +1,5 @@
+import { getCurrentTaipeiReportDate } from "./utils/dailyReportDateSafety.js";
+import { calendarPeriod, shouldFollowCalendar, calendarYearOptions } from "./utils/calendarRollover.js";
 import { canReadSmartForecast } from "./utils/forecastPermission.mjs";
 import { clearAppUpdateCaches, updateTargetKey } from "./utils/appUpdateCleanup.js";
 import LoginReportReminder from "./components/LoginReportReminder.jsx";
@@ -1388,7 +1390,9 @@ export default function App() {
   });
   const [therapistReports, setTherapistReports] = useState([]); 
   const [therapistSchedules, setTherapistSchedules] = useState({}); 
-  const [therapistTargets, setTherapistTargets] = useState({}); 
+  const [therapistTargets, setTherapistTargets] = useState({});
+  const [therapistSchedulesLoad, setTherapistSchedulesLoad] = useState({ brandId: "", year: "", status: "idle" });
+  const [therapistTargetsLoad, setTherapistTargetsLoad] = useState({ brandId: "", year: "", status: "idle" });
   const [auditExclusions, setAuditExclusions] = useState([]);
   const [systemExclusionState, setSystemExclusionState] = useState({
     ready: false, brandId: "", version: "system-exclusion-v1", revision: 0, stores: [], storeSet: new Set(), legacy: true,
@@ -1726,6 +1730,27 @@ export default function App() {
 
   const [selectedYear, setSelectedYear] = useState(new Date().getFullYear().toString());
   const [selectedMonth, setSelectedMonth] = useState((new Date().getMonth() + 1).toString());
+  const selectedCalendarRef = useRef({ year: selectedYear, month: selectedMonth });
+  selectedCalendarRef.current = { year: String(selectedYear), month: String(selectedMonth) };
+  const activeCalendarViewRef = useRef(activeView);
+  activeCalendarViewRef.current = activeView;
+  useEffect(() => {
+    let previous = calendarPeriod();
+    const syncCalendar = () => {
+      const next = calendarPeriod();
+      if (next.year === previous.year && next.month === previous.month) return;
+      // Keep in-progress editing untouched; users may choose another period manually.
+      if (shouldFollowCalendar(selectedCalendarRef.current, previous, next) && !["input", "targets", "t-targets", "t-schedule"].includes(activeCalendarViewRef.current)) {
+        setSelectedYear(next.year);
+        setSelectedMonth(next.month);
+      }
+      previous = next;
+    };
+    const timer = window.setInterval(syncCalendar, 60_000);
+    window.addEventListener("focus", syncCalendar);
+    document.addEventListener("visibilitychange", syncCalendar);
+    return () => { window.clearInterval(timer); window.removeEventListener("focus", syncCalendar); document.removeEventListener("visibilitychange", syncCalendar); };
+  }, []);
 
   const directorLevel = currentUser?.directorLevel || currentUser?.adminLevel || (userRole === "director" && String(currentUser?.name || "").includes("Joe") ? "super_admin" : "operation_admin");
   const directorPermissionProfile = useMemo(() => (
@@ -1909,7 +1934,7 @@ export default function App() {
       : "store",
   });
 
-  const [inputDate, setInputDate] = useState(() => formatLocalYYYYMMDD(new Date()));
+  const [inputDate, setInputDate] = useState(() => getCurrentTaipeiReportDate());
 
   const [showIdleWarning, setShowIdleWarning] = useState(false);
   const [countdown, setCountdown] = useState(60);
@@ -3783,21 +3808,28 @@ export default function App() {
         );
 
         if (shouldLoadSchedules) {
+          setTherapistSchedulesLoad({ brandId: currentBrandId, year: targetYearStr, status: "loading" });
           const scheduleCacheKey = `${currentBrand.id}_${targetYearStr}_therapist_schedules_v2`;
           const scheduleCached = lowFrequencyCacheRef.current[scheduleCacheKey];
 
-          if (scheduleCached && scheduleCached.expiresAt > nowMs) {
+          if (activeView !== "t-schedule" && scheduleCached && scheduleCached.expiresAt > nowMs) {
             setTherapistSchedules(scheduleCached.data || {});
+            setTherapistSchedulesLoad({ brandId: currentBrandId, year: targetYearStr, status: "ready" });
             trackReadSource("therapist_schedules_year_cache_hit", 0, getStableReadMeta("therapist_schedules_year_cache_hit"));
           } else {
             const scheduleSnap = await getDocs(query(getCollectionPath("therapist_schedules"), where("year", "==", targetYearStr)));
             trackReadSource("therapist_schedules_year", scheduleSnap.docs.length, getStableReadMeta("therapist_schedules_year_lazy"));
 
             if (!isMounted) return;
+            if (scheduleSnap.metadata?.fromCache) {
+              setTherapistSchedulesLoad({ brandId: currentBrandId, year: targetYearStr, status: "offline" });
+              return;
+            }
 
             const schedules = {};
             scheduleSnap.docs.forEach((d) => (schedules[d.id] = d.data()));
             setTherapistSchedules(schedules);
+            setTherapistSchedulesLoad({ brandId: currentBrandId, year: targetYearStr, status: "ready" });
             lowFrequencyCacheRef.current[scheduleCacheKey] = {
               data: schedules,
               expiresAt: nowMs + cacheTtlMs,
@@ -3805,24 +3837,38 @@ export default function App() {
           }
         } else {
           setTherapistSchedules({});
+          setTherapistSchedulesLoad({ brandId: "", year: "", status: "idle" });
         }
 
         if (shouldLoadTherapistTargets) {
+          setTherapistTargetsLoad({ brandId: currentBrandId, year: targetYearStr, status: "loading" });
           const unsubTherapistTargets = onSnapshot(
             query(getCollectionPath("therapist_targets"), where("year", "==", targetYearStr)),
+            { includeMetadataChanges: true },
             (tTargetSnap) => {
+              if (!isMounted) return;
+              if (tTargetSnap.metadata?.fromCache) {
+                setTherapistTargetsLoad({ brandId: currentBrandId, year: targetYearStr, status: "offline" });
+                return;
+              }
               trackSnapshotRead("therapist_targets_year_live", tTargetSnap, getStableReadMeta("therapist_targets_year_live"));
               const t = {};
               tTargetSnap.docs.forEach((d) => (t[d.id] = d.data()));
               setTherapistTargets(t);
+              setTherapistTargetsLoad({ brandId: currentBrandId, year: targetYearStr, status: "ready" });
             },
-            (error) => console.error("therapist_targets 即時監聽失敗:", error)
+            (error) => { if (isMounted) setTherapistTargetsLoad({ brandId: currentBrandId, year: targetYearStr, status: "error" }); console.error("therapist_targets 即時監聽失敗:", error); }
           );
           lowFrequencyUnsubs.push(unsubTherapistTargets);
         } else {
           setTherapistTargets({});
+          setTherapistTargetsLoad({ brandId: "", year: "", status: "idle" });
         }
       } catch (error) {
+        if (isMounted) {
+          setTherapistSchedulesLoad({ brandId: currentBrandId, year: targetYearStr, status: "error" });
+          setTherapistTargetsLoad({ brandId: currentBrandId, year: targetYearStr, status: "error" });
+        }
         console.error("Fetch low frequency data error:", error);
       }
     };
@@ -5866,7 +5912,7 @@ export default function App() {
     annualAggregatedData, annualDashboardSummaries, annualSummaryStatusMap, annualSummaryLoadState,
     annualMonthlyTargetSummaries, annualTargetSummaryLoadState, annualAggregateLoadState, therapistAnnualAggregatedData, readTherapistAnnual, readTherapistRanking, manageAnnualRewardThresholds, // ★ 年度 trust / target / fallback readiness
     showToast, openConfirm, fmtMoney, fmtNum, readPrivateForecastMaster, inputDate, setInputDate, setTargets, selectedYear, selectedMonth, setSelectedYear, setSelectedMonth, permissions: activeView === "activity-plans" ? activityPageContextPermissions : permissions, permissionContext, activityPermissionDiagnostic, storeAccounts, managerAuth, currentUser, userRole, logActivity, manageTherapistMasterAction, navigateToStore, activeView, appId,
-    therapists: visibleTherapists, therapistReports: visibleTherapistReports, therapistSummaryState, therapistSchedules, therapistTargets, trainerAuth, systemExclusionState, auditExclusions, handleUpdateAuditExclusions, currentBrand, setCurrentBrandId, getCollectionPath, getDocPath, dailyLoginCount, yesterdayLoginCount, securityConfig, featureFlags, therapistModuleEnabled, isOnline, isLowPowerMode, trackTargetEditorRead,
+    therapists: visibleTherapists, therapistReports: visibleTherapistReports, therapistSummaryState, therapistSchedules, therapistTargets, therapistSchedulesLoad, therapistTargetsLoad, trainerAuth, systemExclusionState, auditExclusions, handleUpdateAuditExclusions, currentBrand, setCurrentBrandId, getCollectionPath, getDocPath, dailyLoginCount, yesterdayLoginCount, securityConfig, featureFlags, therapistModuleEnabled, isOnline, isLowPowerMode, trackTargetEditorRead,
     currentDeviceTrust, currentSecurityAccountKey, manageDeviceSecurityAction, reviewDeviceApprovalAction, updateTelegramSecurityAlertConfig, manageApplicationAccountAction, manageAdministrativeSettingAction, manageManagerOrganizationAction, manageManagementDelegationAction, updateModulePermissions, manageActivityPlanAction, manageActivityQuantityAction, manageActivityPerformanceAction, manageActivityPersonalAction, manageStoreDailyReportAction, updateProjectionContext, updateStoreSchedule, getProductionHealthSnapshotAction, appVersion: CURRENT_APP_VERSION, publishedSystemVersion, publishedSystemRelease, canManageDeviceSecurity: isDeviceSecuritySuperAdmin, canRevealTherapistPassword: isDeviceSecuritySuperAdmin, canDeleteTherapistAccount: isDeviceSecuritySuperAdmin, openDeviceApprovalPanel, openDailyAudit, deviceApprovalActionSummary,
     loginDirectory,
     fetchGlobalData,
@@ -5878,7 +5924,7 @@ export default function App() {
     canDirectorAccessView,
     activityPlanActionGrants,
     isReadOnlyDirector: userRole === "director" && !canDirectorAccessView("history")
-  }), [user, loading, readPrivateForecastMaster, personalReportStatus, visibleManagers, visibleManagerOrder, monthlyTargetSummary, monthlyTargetReadState, retryMonthlyTargetSummary, currentLifecycleMasterState, currentDashboardSummary, currentRankingsSummary, currentReportSummaryReady, currentReportSummaryReadyYearMonth, currentReportSummaryReadyBrandId, currentSummaryRecalcFlagState, historicalDetailRefreshState, targets, visibleRawData, rawData, annualAggregatedData, annualDashboardSummaries, annualSummaryStatusMap, annualSummaryLoadState, annualTargetSummaryLoadState, annualAggregateLoadState, therapistAnnualAggregatedData, readTherapistAnnual, readTherapistRanking, manageAnnualRewardThresholds, inputDate, selectedYear, selectedMonth, permissions, activityPageContextPermissions, activityPlanActionGrants, permissionContext, activityPermissionDiagnostic, storeAccounts, managerAuth, currentUser, userRole, logActivity, manageTherapistMasterAction, navigateToStore, activeView, appId, visibleTherapists, visibleTherapistReports, therapistSummaryState, therapistSchedules, therapistTargets, trainerAuth, systemExclusionState, auditExclusions, handleUpdateAuditExclusions, currentBrand, setCurrentBrandId, getCollectionPath, getDocPath, dailyLoginCount, yesterdayLoginCount, securityConfig, featureFlags, therapistModuleEnabled, isOnline, isLowPowerMode, trackTargetEditorRead, currentDeviceTrust, currentSecurityAccountKey, manageDeviceSecurityAction, reviewDeviceApprovalAction, updateTelegramSecurityAlertConfig, manageApplicationAccountAction, manageAdministrativeSettingAction, manageManagerOrganizationAction, manageManagementDelegationAction, updateModulePermissions, manageActivityPlanAction, manageActivityQuantityAction, manageActivityPerformanceAction, manageActivityPersonalAction, manageStoreDailyReportAction, updateProjectionContext, updateStoreSchedule, getProductionHealthSnapshotAction, publishedSystemVersion, publishedSystemRelease, isDeviceSecuritySuperAdmin, openDeviceApprovalPanel, openDailyAudit, deviceApprovalActionSummary, loginDirectory, fetchGlobalData, managers, delegations, activeDelegations, delegationAccess, accessibleStores, officialStores, delegatedStores, refreshDelegations, canAccessStore, canEditStoreReport, getActiveDelegationForStore, directorLevel, directorPermissionProfile, canDirectorAccessView]); // ★ 依賴陣列也要加
+  }), [user, loading, readPrivateForecastMaster, personalReportStatus, visibleManagers, visibleManagerOrder, monthlyTargetSummary, monthlyTargetReadState, retryMonthlyTargetSummary, currentLifecycleMasterState, currentDashboardSummary, currentRankingsSummary, currentReportSummaryReady, currentReportSummaryReadyYearMonth, currentReportSummaryReadyBrandId, currentSummaryRecalcFlagState, historicalDetailRefreshState, targets, visibleRawData, rawData, annualAggregatedData, annualDashboardSummaries, annualSummaryStatusMap, annualSummaryLoadState, annualTargetSummaryLoadState, annualAggregateLoadState, therapistAnnualAggregatedData, readTherapistAnnual, readTherapistRanking, manageAnnualRewardThresholds, inputDate, selectedYear, selectedMonth, permissions, activityPageContextPermissions, activityPlanActionGrants, permissionContext, activityPermissionDiagnostic, storeAccounts, managerAuth, currentUser, userRole, logActivity, manageTherapistMasterAction, navigateToStore, activeView, appId, visibleTherapists, visibleTherapistReports, therapistSummaryState, therapistSchedules, therapistTargets, therapistSchedulesLoad, therapistTargetsLoad, trainerAuth, systemExclusionState, auditExclusions, handleUpdateAuditExclusions, currentBrand, setCurrentBrandId, getCollectionPath, getDocPath, dailyLoginCount, yesterdayLoginCount, securityConfig, featureFlags, therapistModuleEnabled, isOnline, isLowPowerMode, trackTargetEditorRead, currentDeviceTrust, currentSecurityAccountKey, manageDeviceSecurityAction, reviewDeviceApprovalAction, updateTelegramSecurityAlertConfig, manageApplicationAccountAction, manageAdministrativeSettingAction, manageManagerOrganizationAction, manageManagementDelegationAction, updateModulePermissions, manageActivityPlanAction, manageActivityQuantityAction, manageActivityPerformanceAction, manageActivityPersonalAction, manageStoreDailyReportAction, updateProjectionContext, updateStoreSchedule, getProductionHealthSnapshotAction, publishedSystemVersion, publishedSystemRelease, isDeviceSecuritySuperAdmin, openDeviceApprovalPanel, openDailyAudit, deviceApprovalActionSummary, loginDirectory, fetchGlobalData, managers, delegations, activeDelegations, delegationAccess, accessibleStores, officialStores, delegatedStores, refreshDelegations, canAccessStore, canEditStoreReport, getActiveDelegationForStore, directorLevel, directorPermissionProfile, canDirectorAccessView]); // ★ 依賴陣列也要加
   
   const memoizedViews = useMemo(() => {
     return (
@@ -6410,7 +6456,7 @@ if (isUpdating) {
                     onChange={(e) => setSelectedYear(e.target.value)}
                     className="bg-transparent text-sm font-bold text-stone-600 outline-none border-r border-stone-200 pr-2 mr-2 cursor-pointer hover:text-stone-800 transition-colors"
                   >
-                    {[2025, 2026, 2027].map((y) => (
+                    {calendarYearOptions().map((y) => (
                       <option key={y} value={y}>{y}</option>
                     ))}
                   </select>
@@ -6492,7 +6538,7 @@ if (isUpdating) {
                     onChange={(e) => setSelectedYear(e.target.value)}
                     className="w-full min-w-0 bg-transparent text-sm font-black text-stone-700 outline-none cursor-pointer"
                   >
-                    {[2025, 2026, 2027].map((y) => (
+                    {calendarYearOptions().map((y) => (
                       <option key={y} value={y}>{y} 年</option>
                     ))}
                   </select>
