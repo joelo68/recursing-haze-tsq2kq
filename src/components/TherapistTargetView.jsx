@@ -6,12 +6,13 @@ import { db, appId } from "../config/firebase";
 import { AppContext } from "../AppContext";
 import { sortManagerNames, sortStoreNames, sortTherapistsByStoreThenName, sortManagersByOrgOrder, sortStoresByOrgOrder, normalizeStoreCoreName } from "../utils/helpers";
 import { ViewWrapper, Card, AsyncActionButton } from "./SharedUI";
+import { calendarYearOptions } from "../utils/calendarRollover.js";
 
 const TherapistTargetView = () => {
   const {
     showToast,
     therapists,
-    therapistTargets,
+    therapistTargets, therapistTargetsLoad, selectedYear, setSelectedYear,
     userRole,
     currentUser,
     managers, managerOrder, // 引入區域資料
@@ -20,7 +21,8 @@ const TherapistTargetView = () => {
     currentBrand
   } = useContext(AppContext);
 
-  const [tTargetYear, setTTargetYear] = useState(new Date().getFullYear().toString());
+  const tTargetYear = String(selectedYear);
+  const targetReady = therapistTargetsLoad?.brandId === currentBrand?.id && therapistTargetsLoad?.year === tTargetYear && therapistTargetsLoad?.status === "ready";
   
   // 三層篩選狀態
   const [selectedRegion, setSelectedRegion] = useState("");
@@ -28,6 +30,10 @@ const TherapistTargetView = () => {
   const [tTargetTherapist, setTTargetTherapist] = useState("");
   
   const [tLocalTargets, setTLocalTargets] = useState({});
+  const [loadedTarget, setLoadedTarget] = useState({ key: "", source: null });
+  const targetKey = tTargetTherapist ? `${currentBrand?.id}|${tTargetTherapist}_${tTargetYear}` : "";
+  const targetSource = tTargetTherapist ? therapistTargets[`${tTargetTherapist}_${tTargetYear}`] || null : null;
+  const targetEditable = targetReady && !!targetKey && loadedTarget.key === targetKey && loadedTarget.source === targetSource;
 
   // ★★★ 2. 定義品牌前綴 (與 Dashboard/TargetView 一致，確保穩健) ★★★
   const brandPrefix = useMemo(() => {
@@ -135,19 +141,22 @@ const TherapistTargetView = () => {
 
   // 4. 讀取目標資料
   useEffect(() => {
-    if (tTargetTherapist && tTargetYear) {
+    if (tTargetTherapist && tTargetYear && targetReady) {
       const docId = `${tTargetTherapist}_${tTargetYear}`;
       // 這裡依賴 AppContext 自動載入的 therapistTargets
-      const data = therapistTargets[docId] || {};
-      setTLocalTargets(data.monthlyTargets || {});
+      const data = therapistTargets[docId] || null;
+      setTLocalTargets(data?.monthlyTargets || {});
+      setLoadedTarget({ key: targetKey, source: data });
     } else {
       setTLocalTargets({});
+      setLoadedTarget({ key: "", source: null });
     }
-  }, [tTargetTherapist, tTargetYear, therapistTargets]);
+  }, [tTargetTherapist, tTargetYear, therapistTargets, targetReady, targetKey]);
 
   // 5. 儲存處理 (修正寫入路徑)
   const handleSaveTherapistTargets = async () => {
     if (!tTargetTherapist) return showToast("請選擇管理師", "error");
+    if (!targetEditable) return showToast("年度目標尚未載入完成，請稍後再試", "error");
     try {
       const docId = `${tTargetTherapist}_${tTargetYear}`;
       
@@ -262,21 +271,23 @@ const TherapistTargetView = () => {
               <label className="block text-xs font-bold text-stone-400 mb-1">年度</label>
               <select 
                 value={tTargetYear} 
-                onChange={(e) => setTTargetYear(e.target.value)} 
+                onChange={(e) => setSelectedYear(e.target.value)}
                 className="w-full px-4 py-2 border-2 border-stone-200 rounded-xl outline-none focus:border-amber-400 font-bold bg-white"
               >
-                {[2024, 2025, 2026].map(y => <option key={y} value={y}>{y}年</option>)}
+                {calendarYearOptions().map(y => <option key={y} value={y}>{y}年</option>)}
               </select>
             </div>
           </div>
 
           <div className="flex justify-end">
-             <AsyncActionButton onClick={handleSaveTherapistTargets} disabled={!tTargetTherapist} className="w-full md:w-auto bg-stone-800 text-white px-8 py-3 rounded-xl font-bold hover:bg-stone-700 shadow-sm flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed transition-all active:scale-95" loadingText="儲存中…">
+             <AsyncActionButton onClick={handleSaveTherapistTargets} disabled={!targetEditable} className="w-full md:w-auto bg-stone-800 text-white px-8 py-3 rounded-xl font-bold hover:bg-stone-700 shadow-sm flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed transition-all active:scale-95" loadingText="儲存中…">
               <Save size={18}/> 儲存設定
             </AsyncActionButton>
           </div>
 
-          {tTargetTherapist ? (
+          {tTargetTherapist && !targetEditable ? (
+            <div className="py-12 text-center text-stone-500">{therapistTargetsLoad?.status === "error" || therapistTargetsLoad?.status === "offline" ? "年度目標載入失敗，請重新進入頁面再試。" : "正在載入所選年度目標…"}</div>
+          ) : tTargetTherapist ? (
             <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 animate-in slide-in-from-top-2">
               {Array.from({length: 12}, (_, i) => i + 1).map(m => (
                 <div key={m} className="bg-stone-50 p-4 rounded-xl border border-stone-200">

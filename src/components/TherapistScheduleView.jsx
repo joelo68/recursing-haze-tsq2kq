@@ -6,12 +6,13 @@ import { db, appId } from "../config/firebase";
 import { AppContext } from "../AppContext";
 import { sortManagerNames, sortStoreNames, sortTherapistsByStoreThenName, sortManagersByOrgOrder, sortStoresByOrgOrder, normalizeStoreCoreName } from "../utils/helpers";
 import { ViewWrapper, Card, AsyncActionButton } from "./SharedUI";
+import { calendarYearOptions } from "../utils/calendarRollover.js";
 
 const TherapistScheduleView = () => {
   const {
     showToast,
     therapists,
-    therapistSchedules,
+    therapistSchedules, therapistSchedulesLoad, selectedYear, setSelectedYear,
     userRole,
     currentUser,
     managers, managerOrder,
@@ -20,7 +21,8 @@ const TherapistScheduleView = () => {
     currentBrand
   } = useContext(AppContext);
 
-  const [tScheduleYear, setTScheduleYear] = useState(new Date().getFullYear().toString());
+  const tScheduleYear = String(selectedYear);
+  const scheduleReady = therapistSchedulesLoad?.brandId === currentBrand?.id && therapistSchedulesLoad?.year === tScheduleYear && therapistSchedulesLoad?.status === "ready";
   const [tScheduleMonth, setTScheduleMonth] = useState((new Date().getMonth() + 1).toString());
   
   // 三層篩選狀態
@@ -29,6 +31,11 @@ const TherapistScheduleView = () => {
   const [tScheduleTherapist, setTScheduleTherapist] = useState("");
   
   const [tLocalSchedule, setTLocalSchedule] = useState([]); // Array of days off
+  const [loadedSchedule, setLoadedSchedule] = useState({ key: "", source: null });
+  const scheduleDocId = tScheduleTherapist ? `${tScheduleTherapist}_${tScheduleYear}_${parseInt(tScheduleMonth)}` : "";
+  const scheduleKey = scheduleDocId ? `${currentBrand?.id}|${scheduleDocId}` : "";
+  const scheduleSource = scheduleDocId ? therapistSchedules[scheduleDocId] || null : null;
+  const scheduleEditable = scheduleReady && !!scheduleKey && loadedSchedule.key === scheduleKey && loadedSchedule.source === scheduleSource;
 
   // ★★★ 2. 定義品牌前綴 (與 Dashboard/TargetView 一致，確保穩健) ★★★
   const brandPrefix = useMemo(() => {
@@ -138,14 +145,16 @@ const TherapistScheduleView = () => {
 
   // 4. 讀取排休資料
   useEffect(() => {
-    if (tScheduleTherapist && tScheduleYear && tScheduleMonth) {
+    if (tScheduleTherapist && tScheduleYear && tScheduleMonth && scheduleReady) {
       const docId = `${tScheduleTherapist}_${tScheduleYear}_${parseInt(tScheduleMonth)}`;
-      const data = therapistSchedules[docId] || {};
-      setTLocalSchedule(data.daysOff || []);
+      const data = therapistSchedules[docId] || null;
+      setTLocalSchedule(data?.daysOff || []);
+      setLoadedSchedule({ key: scheduleKey, source: data });
     } else {
       setTLocalSchedule([]);
+      setLoadedSchedule({ key: "", source: null });
     }
-  }, [tScheduleTherapist, tScheduleYear, tScheduleMonth, therapistSchedules]);
+  }, [tScheduleTherapist, tScheduleYear, tScheduleMonth, therapistSchedules, scheduleReady, scheduleKey]);
 
   const toggleDayOff = (day) => {
     setTLocalSchedule(prev => {
@@ -157,6 +166,7 @@ const TherapistScheduleView = () => {
   // 5. 儲存排休 (修正寫入路徑)
   const handleSaveTherapistSchedule = async () => {
     if (!tScheduleTherapist) return showToast("請選擇管理師", "error");
+    if (!scheduleEditable) return showToast("年度排休尚未載入完成，請稍後再試", "error");
     try {
       const docId = `${tScheduleTherapist}_${tScheduleYear}_${parseInt(tScheduleMonth)}`;
       
@@ -252,8 +262,8 @@ const TherapistScheduleView = () => {
             <div className="flex gap-2 w-full md:w-auto">
               <div className="w-1/2 md:w-24">
                 <label className="block text-xs font-bold text-stone-400 mb-1">年度</label>
-                <select value={tScheduleYear} onChange={(e) => setTScheduleYear(e.target.value)} className="w-full px-4 py-2 border-2 border-stone-200 rounded-xl font-bold bg-white">
-                  {[2024, 2025, 2026].map(y => <option key={y} value={y}>{y}</option>)}
+                <select value={tScheduleYear} onChange={(e) => setSelectedYear(e.target.value)} className="w-full px-4 py-2 border-2 border-stone-200 rounded-xl font-bold bg-white">
+                  {calendarYearOptions().map(y => <option key={y} value={y}>{y}</option>)}
                 </select>
               </div>
               <div className="w-1/2 md:w-24">
@@ -264,12 +274,14 @@ const TherapistScheduleView = () => {
           </div>
 
           <div className="flex justify-end">
-            <AsyncActionButton onClick={handleSaveTherapistSchedule} disabled={!tScheduleTherapist} className="w-full md:w-auto bg-stone-800 text-white px-8 py-3 rounded-xl font-bold hover:bg-stone-700 shadow-sm flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed transition-all active:scale-95" loadingText="儲存中…">
+            <AsyncActionButton onClick={handleSaveTherapistSchedule} disabled={!scheduleEditable} className="w-full md:w-auto bg-stone-800 text-white px-8 py-3 rounded-xl font-bold hover:bg-stone-700 shadow-sm flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed transition-all active:scale-95" loadingText="儲存中…">
               <Save size={18}/> 儲存排休
             </AsyncActionButton>
           </div>
 
-          {tScheduleTherapist ? (
+          {tScheduleTherapist && !scheduleEditable ? (
+            <div className="py-12 text-center text-stone-500">{therapistSchedulesLoad?.status === "error" || therapistSchedulesLoad?.status === "offline" ? "年度排休載入失敗，請重新進入頁面再試。" : "正在載入所選年度排休…"}</div>
+          ) : tScheduleTherapist ? (
             <div className="bg-stone-50 p-6 rounded-2xl border border-stone-200 animate-in fade-in">
               <div className="grid grid-cols-7 gap-2 mb-2 text-center">
                 {['日','一','二','三','四','五','六'].map(d => <div key={d} className="text-xs font-bold text-stone-400">{d}</div>)}
