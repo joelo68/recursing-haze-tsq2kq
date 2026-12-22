@@ -2262,6 +2262,7 @@ export default function App() {
         allowed: false,
         credentialVerified,
         credentialRejected,
+        loginWaitSeconds: error?.code === "login_wait" ? Math.max(1, Number(error?.result?.retryAfterSeconds || 1)) : 0,
         deviceInfo,
         isNewDevice: false,
         deviceTrusted: null,
@@ -2272,7 +2273,9 @@ export default function App() {
         approvalMode: mode,
         loginLocation,
         error: error.message,
-        message: !credentialVerified
+        message: error?.code === "login_wait"
+          ? "密碼多次輸入錯誤，請稍候再試；若忘記密碼，請聯絡主管。"
+          : !credentialVerified
           ? (credentialRejected
               ? "帳號或密碼驗證未通過，請重新輸入。"
               : "目前無法完成帳號驗證，請確認網路後再試一次。")
@@ -4697,7 +4700,7 @@ export default function App() {
       setToast({ message: deviceSecurity?.message || "目前無法完成裝置確認，請稍後再試一次。", type: "error" });
       setUserRole(null);
       setCurrentUser(null);
-      return { ok: false, unavailable: true };
+      return { ok: false, unavailable: true, message: deviceSecurity?.message, loginWaitSeconds: deviceSecurity?.loginWaitSeconds || 0 };
     }
 
     pendingDeviceLoginRef.current = null;

@@ -31,7 +31,8 @@ test("offline or missing-role login can no longer bypass server credential autho
 test("backend marks credential state explicitly before device-security and session decisions", () => {
   assert.match(backend, /let credentialVerified = false/);
   assert.match(backend, /if \(!requestAuth\.ok\) return res\.status\(401\)\.json\(\{ ok: false, credentialVerified: false/);
-  assert.match(backend, /if \(!credential\.ok\) return res\.status\(401\)\.json\(\{ ok: false, credentialVerified: false/);
+  assert.match(backend, /if \(!credential\.ok\)\s*\{[\s\S]{0,1000}return res\.status\(401\)\.json\(\{ ok: false, credentialVerified: false/);
+  assert.match(backend, /if \(checked\.throttled\) return res\.status\(429\)\.json\(\{ ok: false, credentialVerified: false/);
   assert.match(backend, /credentialVerified = true;/);
   assert.match(backend, /const sessionEligible = payload\?\.allowed === true/);
   assert.match(backend, /credentialVerified:\s*true,[\s\S]{0,220}applicationIdentity:/);
