@@ -1,4 +1,5 @@
 const crypto = require('crypto');
+const { verifyWithLoginThrottle } = require('./loginAttemptThrottle.cjs');
 const { buildVerifiedApplicationIdentity } = require('./applicationIdentity');
 const { loadTherapistCredentialSource } = require('./therapistCredentialAuthority');
 const { onRequest } = require('firebase-functions/v2/https');
@@ -262,6 +263,25 @@ async function verifyApplicationCredential({ db, brandId, roleId, accountId, pas
   }
 
   return { ok: false, reason: 'unsupported_role' };
+}
+
+// Match the account aliases accepted by credential verification before assigning a limit.
+async function canonicalLoginAccountId({ db, brandId, roleId, accountId }) {
+  const id = String(accountId || '').trim();
+  if (roleId === 'director' || roleId === 'trainer') {
+    const snap = await getBrandSettingDoc(db, brandId, roleId === 'director' ? 'director_auth' : 'trainer_auth').get();
+    const data = snap.exists ? snap.data() || {} : {};
+    const accounts = roleId === 'director' ? normalizeDirectorAccounts(data) : normalizeTrainerAccounts(data);
+    const account = accounts[id] || Object.values(accounts).find(item => String(item?.id || item?.name || '') === id);
+    return String(account?.id || id);
+  }
+  if (roleId === 'store') {
+    const snap = await getBrandSettingDoc(db, brandId, 'store_account_data').get();
+    const accounts = snap.exists && Array.isArray(snap.data()?.accounts) ? snap.data().accounts : [];
+    const account = accounts.find(item => String(item?.id || '') === id) || accounts.find(item => String(item?.name || '') === id);
+    return String(account?.id || id);
+  }
+  return id;
 }
 
 function normalizeLocation(raw = {}) {
@@ -1125,8 +1145,15 @@ function createDeviceApprovalFunctions({ admin, db }) {
       const loginLocation = normalizeLocation(body.loginLocation || {});
       if (!deviceInfo.deviceId) return res.status(400).json({ ok: false, credentialVerified: false, message: 'missing_device' });
 
-      const credential = await verifyApplicationCredential({ db, brandId, roleId, accountId: accountIdInput, password });
-      if (!credential.ok) return res.status(401).json({ ok: false, credentialVerified: false, message: '帳號驗證未通過', reason: credential.reason });
+      const canonicalId = await canonicalLoginAccountId({ db, brandId, roleId, accountId: accountIdInput });
+      const checked = await verifyWithLoginThrottle({ db, brandId, roleId, accountId: canonicalId, verify: () => verifyApplicationCredential({ db, brandId, roleId, accountId: accountIdInput, password }) });
+      if (checked.throttled) return res.status(429).json({ ok: false, credentialVerified: false, code: 'login_wait', retryAfterSeconds: checked.retryAfterSeconds, message: '密碼多次輸入錯誤，請稍候再試；若忘記密碼，請聯絡主管。' });
+      const credential = checked.credential;
+      if (!credential.ok) {
+        await recordFailedPasswordAttempt({ admin, db, brandId, roleId, accountId: canonicalId, userName: String(body.userName || canonicalId), deviceInfo, loginLocation }).catch(error => console.warn('login failure alert failed', error.message));
+        if (checked.retryAfterSeconds) return res.status(429).json({ ok: false, credentialVerified: false, code: 'login_wait', retryAfterSeconds: checked.retryAfterSeconds, message: '密碼多次輸入錯誤，請稍候再試；若忘記密碼，請聯絡主管。' });
+        return res.status(401).json({ ok: false, credentialVerified: false, message: '帳號驗證未通過', reason: credential.reason });
+      }
       credentialVerified = true;
 
       // P0-B1B2 Application Session Cutover:

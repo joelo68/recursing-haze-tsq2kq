@@ -2,7 +2,7 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { 
   Coffee, AlertCircle, Loader2, MapPin, Store, UserCheck, Lock, 
-  Sparkles, Crown, ArrowRight, ChevronLeft, Heart, CheckCircle2, RefreshCw 
+  Sparkles, Crown, ArrowRight, ChevronLeft, Heart, CheckCircle2, RefreshCw, Clock3
 } from "lucide-react";
 import { ROLES, BRANDS } from "../constants/index"; 
 import { sortManagersByOrgOrder, sortStoresByOrgOrder, sortTherapistsByStoreThenName, normalizeStoreCoreName, zhCompare } from "../utils/helpers";
@@ -31,6 +31,20 @@ const LoginView = ({
   const [selectedUser, setSelectedUser] = useState("");
   const [storeRegion, setStoreRegion] = useState("");
   const [error, setError] = useState("");
+  const [waitUntil, setWaitUntil] = useState(0);
+  const [waitSeconds, setWaitSeconds] = useState(0);
+  const waitDialogRef = useRef(null);
+  useEffect(() => {
+    if (!waitUntil) return undefined;
+    const previousFocus = document.activeElement;
+    waitDialogRef.current?.focus();
+    return () => previousFocus?.focus?.();
+  }, [waitUntil]);
+  useEffect(() => {
+    if (!waitUntil) return;
+    const tick = () => { const seconds = Math.max(0, Math.ceil((waitUntil - Date.now()) / 1000)); setWaitSeconds(seconds); if (!seconds) { setWaitUntil(0); setError(prev => prev.startsWith("密碼多次輸入錯誤") ? "" : prev); } };
+    tick(); const timer = setInterval(tick, 1000); return () => clearInterval(timer);
+  }, [waitUntil]);
   const [isLoading, setIsLoading] = useState(false);
   const [forcePasswordUpdate, setForcePasswordUpdate] = useState(null);
   const [forceNewPassword, setForceNewPassword] = useState("");
@@ -40,7 +54,8 @@ const LoginView = ({
   const [tRegion, setTRegion] = useState("");   
   const [tStore, setTStore] = useState("");     
   const [tPersonId, setTPersonId] = useState(""); 
-  const [tPassword, setTPassword] = useState(""); 
+  const [tPassword, setTPassword] = useState("");
+  useEffect(() => { setWaitUntil(0); setWaitSeconds(0); }, [role, selectedUser, storeRegion, tRegion, tStore, tPersonId]);
 
   const currentBrandConfig = useMemo(() => 
     BRANDS.find(b => b.id === currentBrandId) || BRANDS[0]
@@ -465,9 +480,9 @@ const LoginView = ({
     const result = await onLogin(roleId, userInfo, { accountId, password: String(passwordValue || "") });
     if (result?.ok === false && !result?.pending && !result?.blocked) {
       if (result?.credentialRejected) {
-        reportPasswordFailure(roleId, accountId, displayName || userInfo?.name || accountId);
         setError("密碼錯誤");
       } else {
+        if (result?.loginWaitSeconds) setWaitUntil(Date.now() + result.loginWaitSeconds * 1000);
         setError(result?.message || "登入尚未完成，請稍後再試");
       }
     }
@@ -481,6 +496,7 @@ const LoginView = ({
   };
 
   const handleAuth = async () => {
+    if (waitUntil > Date.now()) return;
     setError("");
     setIsLoading(true);
     await new Promise((resolve) => setTimeout(resolve, 350));
@@ -544,6 +560,7 @@ const LoginView = ({
   };
 
   const handleTherapistLogin = async () => {
+    if (waitUntil > Date.now()) return;
     setError("");
     setIsLoading(true);
     await new Promise((resolve) => setTimeout(resolve, 350));
@@ -570,7 +587,7 @@ const LoginView = ({
   return (
     <div className="min-h-screen flex flex-col items-center justify-center bg-stone-50 p-4 font-sans text-stone-800">
       
-      <div className={`w-full max-w-md bg-white p-8 rounded-2xl shadow-sm border border-stone-200 transition-all duration-500 transform ${showBrandSelector ? "opacity-0 scale-95 pointer-events-none absolute" : "opacity-100 scale-100 relative"}`}>
+      <div inert={waitUntil > 0 ? true : undefined} className={`w-full max-w-md bg-white p-8 rounded-2xl shadow-sm border border-stone-200 transition-all duration-500 transform ${showBrandSelector ? "opacity-0 scale-95 pointer-events-none absolute" : "opacity-100 scale-100 relative"}`}>
         <button onClick={() => setShowBrandSelector(true)} className="absolute top-6 left-6 text-stone-400 hover:text-stone-600 transition-colors flex items-center gap-1 text-sm font-medium"><ChevronLeft size={16}/> 切換品牌</button>
 
         <div className="text-center mb-7 mt-2">
@@ -686,7 +703,7 @@ const LoginView = ({
                 </p>
               </div>
 
-              {error && <div className="text-rose-500 text-sm font-medium flex items-center justify-center gap-2 py-1"><AlertCircle size={14} /> {error}</div>}
+              {error && !waitUntil && <div className="text-rose-500 text-sm font-medium flex items-center justify-center gap-2 py-1"><AlertCircle size={14} /> {error}</div>}
 
               <button
                 onClick={handleForcePasswordUpdate}
@@ -712,7 +729,7 @@ const LoginView = ({
               <div className="relative"><Lock className="absolute left-4 top-3.5 text-stone-400" size={18} />
                 <input type="password" value={tPassword} onChange={(e) => setTPassword(e.target.value)} placeholder="輸入密碼" className={`${inputClass} pl-12`} onKeyDown={(e) => e.key === "Enter" && handleTherapistLogin()} />
               </div>
-              {error && <div className="text-rose-500 text-sm font-medium flex items-center justify-center gap-2 py-1"><AlertCircle size={14} /> {error}</div>}
+              {error && !waitUntil && <div className="text-rose-500 text-sm font-medium flex items-center justify-center gap-2 py-1"><AlertCircle size={14} /> {error}</div>}
               <button onClick={handleTherapistLogin} disabled={isLoading || !tPersonId || !tPassword} className={`w-full py-3.5 text-white rounded-lg font-bold shadow-sm transition-all disabled:opacity-50 disabled:cursor-not-allowed ${themeColors.accent}`}>{isLoading ? <Loader2 className="animate-spin mx-auto" /> : "登入"}</button>
             </>
           ) : (
@@ -756,7 +773,7 @@ const LoginView = ({
               )}
               <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder={role === "director" ? "輸入密碼或最高管理金鑰" : "輸入密碼"} className={inputClass} onKeyDown={(e) => e.key === "Enter" && handleAuth()} />
               <p className="px-1 text-center text-[11px] font-medium leading-5 text-stone-400">密碼只會送往安全登入服務驗證，不會下載或顯示正式帳號密碼。帳號管理請登入系統後由授權管理者操作。</p>
-              {error && <div className="text-rose-500 text-sm font-medium flex items-center justify-center gap-2 py-1"><AlertCircle size={14} /> {error}</div>}
+              {error && !waitUntil && <div className="text-rose-500 text-sm font-medium flex items-center justify-center gap-2 py-1"><AlertCircle size={14} /> {error}</div>}
               <button onClick={handleAuth} disabled={isLoading} className={`w-full py-3.5 text-white rounded-lg font-bold shadow-sm transition-all disabled:opacity-50 disabled:cursor-not-allowed ${themeColors.accent}`}>{isLoading ? <Loader2 className="animate-spin mx-auto" /> : "登入"}</button>
             </>
           )}
@@ -819,7 +836,7 @@ const LoginView = ({
       </div>
       
       {/* ★ 把算好的精準數字傳進去 ★ */}
-      <div className={`transition-all duration-500 transform ${showBrandSelector ? "opacity-0 scale-95 pointer-events-none absolute" : "opacity-100 scale-100 relative"}`}>
+      <div inert={waitUntil > 0 ? true : undefined} className={`transition-all duration-500 transform ${showBrandSelector ? "opacity-0 scale-95 pointer-events-none absolute" : "opacity-100 scale-100 relative"}`}>
         <LoginCounter 
           totalUsers={totalActiveUsers}
           brandName={currentBrandConfig?.label}
@@ -837,6 +854,21 @@ const LoginView = ({
            </span>
          </p>
       </div>
+
+      {waitUntil > 0 && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-stone-900/55 p-5 backdrop-blur-sm">
+          <div ref={waitDialogRef} role="dialog" aria-modal="true" aria-labelledby="login-wait-title" aria-describedby="login-wait-description" tabIndex={-1} className="w-full max-w-sm rounded-3xl border border-orange-100 bg-white p-8 text-center shadow-2xl outline-none">
+            <div className="mx-auto mb-5 flex h-16 w-16 items-center justify-center rounded-2xl bg-orange-50 text-orange-600"><Clock3 size={32} aria-hidden="true" /></div>
+            <h2 id="login-wait-title" className="text-xl font-black text-stone-800">請稍候再登入</h2>
+            <p id="login-wait-description" className="mt-3 text-sm leading-6 text-stone-500">密碼多次輸入錯誤，為保護帳號，請等待倒數結束後再試。</p>
+            <div className="mt-6 rounded-2xl bg-orange-50 px-5 py-4 text-orange-800">
+              <p className="text-xs font-bold">剩餘等待時間</p>
+              <p className="mt-1 text-4xl font-black tabular-nums" aria-label={`剩餘 ${waitSeconds} 秒`}>{String(Math.floor(waitSeconds / 60)).padStart(2, "0")}:{String(waitSeconds % 60).padStart(2, "0")}</p>
+            </div>
+            <p className="mt-5 text-xs leading-5 text-stone-400">倒數結束後視窗會自動關閉。<br />若忘記密碼，請聯絡主管協助。</p>
+          </div>
+        </div>
+      )}
 
       {showBrandSelector && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-white/90 backdrop-blur-sm animate-in fade-in duration-300">
