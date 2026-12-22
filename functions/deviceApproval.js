@@ -1,4 +1,5 @@
 const crypto = require('crypto');
+const { FieldValue } = require('firebase-admin/firestore');
 const { verifyWithLoginThrottle } = require('./loginAttemptThrottle.cjs');
 const { buildVerifiedApplicationIdentity } = require('./applicationIdentity');
 const { loadTherapistCredentialSource } = require('./therapistCredentialAuthority');
@@ -461,7 +462,7 @@ async function writeTelegramSecurityAlertWithCooldown({
       brandId: normalizeBrandId(brandId),
       accountKey: sanitizeSecurityKey(accountKey),
       [cooldownField]: now,
-      updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp(),
       updatedAtText: nowText,
     }, { merge: true });
 
@@ -477,7 +478,7 @@ async function writeTelegramSecurityAlertWithCooldown({
       brandLabel: getBrandLabel(brandId),
       accountKey: sanitizeSecurityKey(accountKey),
       ...payload,
-      createdAt: admin.firestore.FieldValue.serverTimestamp(),
+      createdAt: FieldValue.serverTimestamp(),
       createdAtText: nowText,
     }, { merge: false });
     created = true;
@@ -516,7 +517,7 @@ async function recordSuccessfulCredentialLogin({ admin, db, brandId, roleId, acc
     lastSuccessfulDeviceShort: String(deviceInfo.deviceShort || ''),
     lastSuccessfulDevice: `${deviceInfo.device || '裝置'} / ${deviceInfo.browser || '-'}`,
     lastSuccessfulLoginLocation: normalizeLocation(loginLocation),
-    updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+    updatedAt: FieldValue.serverTimestamp(),
     updatedAtText: nowText,
   }, { merge: true });
 
@@ -588,7 +589,7 @@ async function recordFailedPasswordAttempt({ admin, db, brandId, roleId, account
       lastPasswordFailedDeviceShort: String(deviceInfo.deviceShort || ''),
       lastPasswordFailedLoginLocation: normalizeLocation(loginLocation),
       ...(shouldAlert ? { telegramAlertAtMs_password_failed_threshold: now } : {}),
-      updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp(),
       updatedAtText: nowText,
     }, { merge: true });
 
@@ -617,7 +618,7 @@ async function recordFailedPasswordAttempt({ admin, db, brandId, roleId, account
         failedCount,
         windowMinutes: Math.round(LOGIN_SECURITY_WINDOW_MS / 60000),
         message: `${userName || accountId || '使用者'} 在 ${Math.round(LOGIN_SECURITY_WINDOW_MS / 60000)} 分鐘內多次輸入錯誤密碼`,
-        createdAt: admin.firestore.FieldValue.serverTimestamp(),
+        createdAt: FieldValue.serverTimestamp(),
         createdAtText: nowText,
       }, { merge: false });
     }
@@ -768,9 +769,9 @@ async function createOrRefreshApprovalRequest({ admin, db, brandId, roleId, acco
             : 'device_approval_pending',
       approvalStatus: 'pending',
       approvalRequestId: requestId,
-      firstSeenAt: existingDevice?.firstSeenAt || admin.firestore.FieldValue.serverTimestamp(),
+      firstSeenAt: existingDevice?.firstSeenAt || FieldValue.serverTimestamp(),
       firstSeenAtText: existingDevice?.firstSeenAtText || nowText,
-      lastSeenAt: admin.firestore.FieldValue.serverTimestamp(),
+      lastSeenAt: FieldValue.serverTimestamp(),
       lastSeenAtText: nowText,
       loginCount: Number(existingDevice?.loginCount || 0) + 1,
       loginLocation,
@@ -788,7 +789,7 @@ async function createOrRefreshApprovalRequest({ admin, db, brandId, roleId, acco
       accountId,
       credentialAccountId: credentialAccountId || accountId,
       userName,
-      updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp(),
       updatedAtText: nowText,
       devices: { [deviceInfo.deviceId]: nextDevice },
     }, { merge: true });
@@ -817,15 +818,15 @@ async function createOrRefreshApprovalRequest({ admin, db, brandId, roleId, acco
       hasTrustedApproverDevice: Boolean(hasTrustedApproverDevice),
       adminOnly: requiresAdminAssistance,
       deviceStatus: targetStatus,
-      requestedAt: admin.firestore.FieldValue.serverTimestamp(),
+      requestedAt: FieldValue.serverTimestamp(),
       requestedAtText: nowText,
-      lastAttemptAt: admin.firestore.FieldValue.serverTimestamp(),
+      lastAttemptAt: FieldValue.serverTimestamp(),
       lastAttemptAtText: nowText,
       attemptCount: Number(existingRequest.attemptCount || 0) + 1,
       expiresAtMs,
       expiresAtText,
       approvalMode: securityConfig.deviceApprovalMode,
-      updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp(),
       updatedAtText: nowText,
     }, { merge: true });
 
@@ -835,7 +836,7 @@ async function createOrRefreshApprovalRequest({ admin, db, brandId, roleId, acco
         salt,
         failedAttempts: 0,
         expiresAtMs,
-        updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp(),
         updatedAtText: nowText,
       }, { merge: false });
     } else {
@@ -899,7 +900,7 @@ async function createOrRefreshApprovalRequest({ admin, db, brandId, roleId, acco
         notifyTelegram: securityConfig.deviceApprovalMode === 'enforce' && !resolvedSelfApprovalAllowed,
         telegramDeliveryStatus: securityConfig.deviceApprovalMode === 'enforce' && !resolvedSelfApprovalAllowed ? 'pending_config' : 'not_required',
         adminOnly: !resolvedSelfApprovalAllowed,
-        createdAt: admin.firestore.FieldValue.serverTimestamp(),
+        createdAt: FieldValue.serverTimestamp(),
         createdAtText: nowText,
       }, { merge: false });
     }
@@ -936,7 +937,7 @@ async function resolvePendingRequestInTransaction({ admin, transaction, db, bran
   const nowText = new Date().toISOString();
 
   transaction.set(profileRef, {
-    updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+    updatedAt: FieldValue.serverTimestamp(),
     updatedAtText: nowText,
     devices: {
       [requestData.deviceId]: {
@@ -945,9 +946,9 @@ async function resolvePendingRequestInTransaction({ admin, transaction, db, bran
         approvalStatus: nextStatus,
         reviewedBy: actorName,
         reviewedRole: actorRole,
-        reviewedAt: admin.firestore.FieldValue.serverTimestamp(),
+        reviewedAt: FieldValue.serverTimestamp(),
         reviewedAtText: nowText,
-        updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp(),
         updatedAtText: nowText,
       },
     },
@@ -958,11 +959,11 @@ async function resolvePendingRequestInTransaction({ admin, transaction, db, bran
     resolvedBy: actorName,
     resolvedRole: actorRole,
     resolvedSource: source,
-    resolvedAt: admin.firestore.FieldValue.serverTimestamp(),
+    resolvedAt: FieldValue.serverTimestamp(),
     resolvedAtText: nowText,
-    updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+    updatedAt: FieldValue.serverTimestamp(),
     updatedAtText: nowText,
-    expiresAtMs: admin.firestore.FieldValue.delete(),
+    expiresAtMs: FieldValue.delete(),
   }, { merge: true });
 
   const requestRequiresAdminAssistance = Boolean(
@@ -1303,7 +1304,7 @@ function createDeviceApprovalFunctions({ admin, db }) {
           accountId,
           credentialAccountId,
           userName,
-          updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+          updatedAt: FieldValue.serverTimestamp(),
           updatedAtText: nowText,
           devices: {
             [deviceInfo.deviceId]: {
@@ -1313,7 +1314,7 @@ function createDeviceApprovalFunctions({ admin, db }) {
               os: deviceInfo.os,
               deviceFingerprint: deviceInfo.deviceFingerprint,
               deviceStorageStatus: deviceInfo.deviceStorageStatus,
-              lastSeenAt: admin.firestore.FieldValue.serverTimestamp(),
+              lastSeenAt: FieldValue.serverTimestamp(),
               lastSeenAtText: nowText,
               loginCount: Number(exactDevice.loginCount || 0) + 1,
               loginLocation,
@@ -1348,7 +1349,7 @@ function createDeviceApprovalFunctions({ admin, db }) {
           deviceStorageStatus: deviceInfo.deviceStorageStatus,
           trusted: false,
           status: exactReviewStatus,
-          lastSeenAt: admin.firestore.FieldValue.serverTimestamp(),
+          lastSeenAt: FieldValue.serverTimestamp(),
           lastSeenAtText: nowText,
           loginCount: Number(exactDevice.loginCount || 0) + 1,
           loginLocation,
@@ -1363,7 +1364,7 @@ function createDeviceApprovalFunctions({ admin, db }) {
           accountId,
           credentialAccountId,
           userName,
-          updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+          updatedAt: FieldValue.serverTimestamp(),
           updatedAtText: nowText,
           devices: { [deviceInfo.deviceId]: reviewedDevice },
         }, { merge: true });
@@ -1398,7 +1399,7 @@ function createDeviceApprovalFunctions({ admin, db }) {
             accountId,
             credentialAccountId,
             userName,
-            updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+            updatedAt: FieldValue.serverTimestamp(),
             updatedAtText: nowText,
             devices: {
               [effectiveDeviceId]: {
@@ -1413,7 +1414,7 @@ function createDeviceApprovalFunctions({ admin, db }) {
                 deviceStorageStatus: deviceInfo.deviceStorageStatus,
                 recoveredKnownDevice: Boolean(recovered),
                 recoveredFromDeviceIds: recovered ? Array.from(new Set([...(existingDevice.recoveredFromDeviceIds || []), deviceInfo.deviceId])) : (existingDevice.recoveredFromDeviceIds || []),
-                lastSeenAt: admin.firestore.FieldValue.serverTimestamp(),
+                lastSeenAt: FieldValue.serverTimestamp(),
                 lastSeenAtText: nowText,
                 loginCount: Number(existingDevice.loginCount || 0) + 1,
                 loginLocation,
@@ -1446,9 +1447,9 @@ function createDeviceApprovalFunctions({ admin, db }) {
           trusted: autoTrusted,
           status: autoTrusted ? 'trusted' : 'new',
           source: autoTrusted ? 'auto_trust_first_two_devices' : 'new_device_detected',
-          firstSeenAt: admin.firestore.FieldValue.serverTimestamp(),
+          firstSeenAt: FieldValue.serverTimestamp(),
           firstSeenAtText: nowText,
-          lastSeenAt: admin.firestore.FieldValue.serverTimestamp(),
+          lastSeenAt: FieldValue.serverTimestamp(),
           lastSeenAtText: nowText,
           loginCount: 1,
           loginLocation,
@@ -1463,7 +1464,7 @@ function createDeviceApprovalFunctions({ admin, db }) {
           accountId,
           credentialAccountId,
           userName,
-          updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+          updatedAt: FieldValue.serverTimestamp(),
           updatedAtText: nowText,
           devices: { [deviceInfo.deviceId]: newDevice },
         }, { merge: true });
@@ -1472,13 +1473,13 @@ function createDeviceApprovalFunctions({ admin, db }) {
             getBrandCollection(db, brandId, 'security_alerts').add({
               type: 'new_device_login', severity: roleId === 'director' ? 'high' : 'medium', status: 'unread', brandId, brandLabel: getBrandLabel(brandId), role: roleId, accountId, userName,
               deviceId: deviceInfo.deviceId, deviceShort: deviceInfo.deviceShort, device: deviceInfo.device, browser: deviceInfo.browser, os: deviceInfo.os, loginLocation,
-              trustedDeviceCountBefore: trustedCount, message: `${userName} 出現新裝置登入`, createdAt: admin.firestore.FieldValue.serverTimestamp(), createdAtText: nowText,
+              trustedDeviceCountBefore: trustedCount, message: `${userName} 出現新裝置登入`, createdAt: FieldValue.serverTimestamp(), createdAtText: nowText,
             }),
             getBrandSecuritySummaryDoc(db, brandId, 'device_alerts').set({
-              pendingNewDeviceCount: admin.firestore.FieldValue.increment(1), latestUserName: userName, latestRole: roleId,
+              pendingNewDeviceCount: FieldValue.increment(1), latestUserName: userName, latestRole: roleId,
               latestDevice: `${deviceInfo.device} / ${deviceInfo.browser || '-'}`, latestDeviceShort: deviceInfo.deviceShort,
-              latestAt: admin.firestore.FieldValue.serverTimestamp(), latestAtText: nowText,
-              updatedAt: admin.firestore.FieldValue.serverTimestamp(), updatedAtText: nowText,
+              latestAt: FieldValue.serverTimestamp(), latestAtText: nowText,
+              updatedAt: FieldValue.serverTimestamp(), updatedAtText: nowText,
               brandId, brandLabel: getBrandLabel(brandId),
             }, { merge: true }),
           ]);
@@ -1653,7 +1654,7 @@ function createDeviceApprovalFunctions({ admin, db }) {
           if (!matched) {
             const nextFailedAttempts = failedAttempts + 1;
             const remainingAttempts = Math.max(0, DEVICE_APPROVAL_MAX_FAILED_ATTEMPTS - nextFailedAttempts);
-            await secretRef.set({ failedAttempts: admin.firestore.FieldValue.increment(1), updatedAtText: new Date().toISOString() }, { merge: true });
+            await secretRef.set({ failedAttempts: FieldValue.increment(1), updatedAtText: new Date().toISOString() }, { merge: true });
             if (remainingAttempts === 0) {
               await writeTelegramSecurityAlertWithCooldown({
                 admin, db, brandId, accountKey: requestData.accountKey, alertType: 'device_code_failed_limit', severity: 'high',
@@ -1880,7 +1881,7 @@ function createDeviceApprovalFunctions({ admin, db }) {
         transaction.set(configRef, {
           ...config,
           revision: nextRevision,
-          updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+          updatedAt: FieldValue.serverTimestamp(),
           updatedAtText: new Date().toISOString(),
           updatedBy: adminCheck.actorName,
           updatedByRole: adminCheck.actorRole,
@@ -2234,7 +2235,7 @@ function createDeviceApprovalFunctions({ admin, db }) {
       for (const docSnap of snap.docs) {
         const data = docSnap.data() || {};
         if (data.status !== 'pending') {
-          await docSnap.ref.set({ expiresAtMs: admin.firestore.FieldValue.delete(), updatedAtText: new Date().toISOString() }, { merge: true });
+          await docSnap.ref.set({ expiresAtMs: FieldValue.delete(), updatedAtText: new Date().toISOString() }, { merge: true });
           continue;
         }
         await db.runTransaction(async (transaction) => {
