@@ -20,6 +20,7 @@ import { ViewWrapper, Card, AsyncActionButton } from "./SharedUI";
 import { AppContext } from "../AppContext";
 import SmartDatePicker from "./SmartDatePicker";
 import { formatLocalYYYYMMDD, toStandardDateFormat, sortStoreNames, sortStoresByOrgOrder } from "../utils/helpers";
+import { storeExistsInPeriod } from "../utils/storePeriodVisibility.js";
 import { normalizeStoreLifecycleCore } from "../utils/storeLifecycle.js";
 import { calculateTherapistReportTotalRevenue, getTherapistReportWritableFields, isAnniuTherapistReportBrand } from "../utils/therapistReportContract";
 
@@ -27,7 +28,7 @@ const HistoryView = () => {
   const { 
     showToast, managers, managerOrder, userRole, currentUser, logActivity, 
     getCollectionPath, currentBrand, therapistModuleEnabled, accessibleStores = [],
-    delegatedStores = [], canEditStoreReport, getActiveDelegationForStore
+    delegatedStores = [], canEditStoreReport, getActiveDelegationForStore, currentLifecycleMasterState
   } = useContext(AppContext);
 
   const isTherapistModuleEnabled = therapistModuleEnabled !== false;
@@ -131,17 +132,19 @@ const HistoryView = () => {
     const baseList = (myAllowedStores !== null) ? myAllowedStores : Object.values(managers).flat();
     const formattedStores = Array.from(new Set(
       baseList
+        .filter(storeName => storeExistsInPeriod({ lifecycleState: currentLifecycleMasterState, brandId: currentBrand?.id, storeName, endMonth: endDate.slice(0, 7) }))
         .filter(Boolean)
         .map((storeName) => formatStoreFilterValue(storeName))
         .filter(Boolean)
     ));
 
     return sortStoresByOrgOrder(managers, formattedStores, brandPrefix, managerOrder);
-  }, [managers, managerOrder, myAllowedStores, brandPrefix, formatStoreFilterValue]);
+  }, [managers, managerOrder, myAllowedStores, brandPrefix, formatStoreFilterValue, currentLifecycleMasterState, currentBrand, endDate]);
 
   useEffect(() => {
     if (allStores.length === 1) setFilterStore(allStores[0]);
-  }, [allStores]);
+    else if (filterStore && !allStores.includes(filterStore)) setFilterStore("");
+  }, [allStores, filterStore]);
 
   // 品牌關閉管理師模組時，業績修正也同步收起管理師日報。
   // 若使用者原本停在管理師日報，會自動切回店務日報並清空管理師查詢資料。

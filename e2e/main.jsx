@@ -11,6 +11,7 @@ import SystemMonitor from "../src/components/SystemMonitor";
 import TherapistManagerView from "../src/components/TherapistManagerView";
 import TherapistAnnualPanel from "../src/components/TherapistAnnualPanel";
 import AnnualPage from "../src/components/AnnualPage";
+import TargetView from "../src/components/TargetView";
 
 const AnnualPanelHarness = () => {
   const params = new URLSearchParams(window.location.search);
@@ -32,9 +33,23 @@ const AnnualRewardHarness = () => {
 
 const AnnualPageHarness = () => {
   const role = new URLSearchParams(window.location.search).get('role') || 'director';
+  const periodFixture = new URLSearchParams(window.location.search).get('period') === 'yes';
+  const fixtureYear = Number(new URLSearchParams(window.location.search).get('year') || 2026);
+  const delegateFixture = new URLSearchParams(window.location.search).get('delegate') === 'yes';
   const rows = useMemo(() => [['a','測試管理師',300],['b','測試管理師乙',600],['c','測試管理師丙',900],['d','尚未回報管理師',0]].map(([therapistId,therapistName,revenue])=>({therapistId,therapistName,totalRevenue:revenue,months:Array.from({length:12},(_,i)=>({month:i+1,revenue:i===0?revenue:0,reportCount:i===0&&revenue>0?2:0,target:i===0?400:null}))})), []);
-  const value = useMemo(() => ({ userRole:role,currentUser:{id:'d',name:'測試主管',stores:['測試','示範']},selectedYear:2026,currentBrand:{id:'cyj'},managers:{北區:['測試','示範'],南區:['體驗']},therapists:[{id:'a',store:'測試'},{id:'b',store:'示範'},{id:'c',store:'體驗'},{id:'d',store:'示範'}],managerOrder:['北區','南區'],budgets:{},annualAggregatedData:[],annualDashboardSummaries:[],annualSummaryStatusMap:{},annualMonthlyTargetSummaries:{},auditExclusions:[],systemExclusionState:{ready:true,brandId:'cyj',stores:[]},currentLifecycleMasterState:{ready:false,brandId:'cyj'},fmtMoney:n=>`$${Number(n||0).toLocaleString()}`,fmtNum:n=>String(n||0),showToast:()=>{},handleUpdateAuditExclusions:()=>{},readTherapistAnnual:async()=>rows }), [rows, role]);
+  const value = useMemo(() => ({ userRole:role,currentUser:{id:'d',name:delegateFixture?'北區':'測試主管',stores:['測試','示範']},selectedYear:fixtureYear,currentBrand:{id:'cyj'},managers:delegateFixture?{北區:['測試'],南區:['示範','體驗']}:{北區:['測試','示範'],南區:['體驗']},...(delegateFixture?{officialStores:['測試'],delegatedStores:['示範','體驗'],accessibleStores:['測試','示範','體驗'],delegationAccess:{role:'manager',storePermissions:{'示範':{viewOperations:true},'體驗':{viewOperations:false}}}}:{}),therapists:[{id:'a',store:'測試'},{id:'b',store:'示範'},{id:'c',store:'體驗'},{id:'d',store:'示範'}],managerOrder:['北區','南區'],budgets:{},annualAggregatedData:[],annualDashboardSummaries:[],annualSummaryStatusMap:{},annualMonthlyTargetSummaries:{},auditExclusions:[],systemExclusionState:{ready:true,brandId:'cyj',stores:[]},currentLifecycleMasterState:periodFixture ? {ready:true,brandId:'cyj',data:{brandId:'cyj',datasetStatus:'READY',stores:{'示範':{firstEligibleMonth:'2027-01',openDate:'2027-01-15'}}}} : {ready:false,brandId:'cyj'},fmtMoney:n=>`$${Number(n||0).toLocaleString()}`,fmtNum:n=>String(n||0),showToast:()=>{},handleUpdateAuditExclusions:()=>{},readTherapistAnnual:async()=>rows }), [rows, role, periodFixture, fixtureYear, delegateFixture]);
   return <AppContext.Provider value={value}><div className="min-h-screen bg-stone-50 p-5 sm:p-10"><div className="mb-4 rounded-xl bg-amber-50 px-4 py-2 text-sm text-amber-800">隔離測試畫面・所有數字為虛構資料</div><AnnualPage /></div></AppContext.Provider>;
+};
+
+const StoreTargetPeriodHarness = () => {
+  const value = useMemo(() => ({
+    userRole: 'director', currentUser: { name: '測試主管' },
+    managers: { 北區: ['舊店', '新門市'] }, managerOrder: ['北區'],
+    currentBrand: { id: 'cyj' }, isOnline: true, isLowPowerMode: false,
+    currentLifecycleMasterState: { ready: true, brandId: 'cyj', data: { brandId:'cyj', datasetStatus:'READY', stores: { '新門市': { firstEligibleMonth:'2027-01', openDate:'2027-01-15' } } } },
+    showToast: () => {}, logActivity: () => {}, getCollectionPath: () => null,
+  }), []);
+  return <AppContext.Provider value={value}><TargetView /></AppContext.Provider>;
 };
 
 const loginDirectory = {
@@ -496,6 +511,7 @@ const Harness = () => {
   if (testCase === "health") return <HealthHarness />;
   if (testCase === "annual-panel") return <AnnualPanelHarness />;
   if (testCase === "annual-reward") return <AnnualRewardHarness />;
+  if (testCase === "store-target-period") return <StoreTargetPeriodHarness />;
   if (testCase === "annual-page") return <AnnualPageHarness />;
   return <LoginHarness />;
 };

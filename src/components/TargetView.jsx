@@ -9,6 +9,7 @@ import { db, appId } from "../config/firebase";
 import { AppContext } from "../AppContext";
 import { ViewWrapper, Card } from "./SharedUI";
 import { formatNumber, sortManagerNames, sortStoreNames, sortManagersByOrgOrder, sortStoresByOrgOrder } from "../utils/helpers";
+import { storeExistsInPeriod } from "../utils/storePeriodVisibility.js";
 import { KPI_VALUE_STATUS, validBaseTarget, validChallengeTarget } from "../utils/kpiContracts";
 
 // 年度目標頁面的店名正規化需與 App / DailyView 的既有規則一致。
@@ -68,7 +69,7 @@ const TargetView = () => {
     currentBrand,
     isOnline,
     isLowPowerMode,
-    trackTargetEditorRead,
+    trackTargetEditorRead, currentLifecycleMasterState, canEditStoreReport,
   } = useContext(AppContext);
 
   const currentYear = new Date().getFullYear();
@@ -115,6 +116,8 @@ const TargetView = () => {
     // 這可避免「CYJ新店店」經共用排序 helper 正規化後改變既有 org 順序。
     const sortThenFormat = (stores = []) =>
       sortStoresByOrgOrder(managers, stores, brandPrefix, managerOrder)
+        .filter((storeName) => storeExistsInPeriod({ lifecycleState: currentLifecycleMasterState, brandId: currentBrand?.id, storeName, endMonth: `${selectedYear}-12` }))
+        .filter((storeName) => !["manager", "store"].includes(userRole) || typeof canEditStoreReport !== "function" || canEditStoreReport(storeName, "viewOperations") || canEditStoreReport(storeName, "editTargets"))
         .map((storeName) => formatTargetStoreName(storeName, brandPrefix))
         .filter(Boolean);
 
@@ -130,7 +133,7 @@ const TargetView = () => {
       return sortThenFormat(currentUser.stores || [currentUser.storeName]);
 
     return [];
-  }, [selectedManager, managers, managerOrder, currentUser, userRole, brandPrefix]);
+  }, [selectedManager, managers, managerOrder, currentUser, userRole, brandPrefix, currentLifecycleMasterState, currentBrand, selectedYear, canEditStoreReport]);
 
   useEffect(() => {
     if (selectedStore && !availableStores.includes(selectedStore)) {
@@ -148,7 +151,7 @@ const TargetView = () => {
         );
         if (foundMgr) setSelectedManager(foundMgr);
 
-        setSelectedStore(fullName);
+        if (availableStores.includes(fullName)) setSelectedStore(fullName);
       }
     } else if (userRole === "manager" && currentUser) {
       setSelectedManager(currentUser.name);
@@ -373,6 +376,8 @@ const TargetView = () => {
 
   const isInputDisabled = (monthIndex) => {
     if (!targetReadReady) return true;
+    if (["manager", "store"].includes(userRole) && typeof canEditStoreReport === "function" && !canEditStoreReport(selectedStore, "editTargets")) return true;
+    if (!storeExistsInPeriod({ lifecycleState: currentLifecycleMasterState, brandId: currentBrand?.id, storeName: selectedStore, endMonth: `${selectedYear}-${String(monthIndex + 1).padStart(2, "0")}` })) return true;
     if (userRole === "director" || userRole === "manager" || userRole === "trainer") {
       return false; 
     }
@@ -380,6 +385,14 @@ const TargetView = () => {
   };
 
   const handleUnlock = async (monthIndex) => {
+    if (["manager", "store"].includes(userRole) && typeof canEditStoreReport === "function" && !canEditStoreReport(selectedStore, "editTargets")) {
+      showToast("您沒有此門市的目標調整權限", "error");
+      return;
+    }
+    if (!storeExistsInPeriod({ lifecycleState: currentLifecycleMasterState, brandId: currentBrand?.id, storeName: selectedStore, endMonth: `${selectedYear}-${String(monthIndex + 1).padStart(2, "0")}` })) {
+      showToast("該月份尚未開始納管", "error");
+      return;
+    }
     if (!targetReadReady) {
       showToast("目標資料尚未同步完成，請稍後再試", "error");
       return;
