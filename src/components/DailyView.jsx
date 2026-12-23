@@ -14,6 +14,7 @@ import { resolveKpiPresentationLabel } from "../utils/kpiPresentation.js";
 import { aggregateFormalMetrics } from "../utils/summarySemantics.js";
 import { buildDailyObservedTotals, isDailyObservedFormalStatus } from "../utils/dailyObservedTotals.js";
 import { getLifecycleEligibleStoreEntries, isLifecycleEntryExpectedForDate, normalizeLifecycleMaster } from "../utils/storeLifecycle.js";
+import { storeExistsInPeriod } from "../utils/storePeriodVisibility.js";
 import SmartDatePicker from "./SmartDatePicker";
 
 const DailyView = () => {
@@ -203,11 +204,13 @@ const DailyView = () => {
     return []; 
   }, [userRole, currentUser, managers, accessibleStores, operationAccessibleStores, hasDelegationAccessProfile, cleanName]);
 
+  const periodVisibleStores = useMemo(() => baseVisibleStores.filter(storeName => storeExistsInPeriod({ lifecycleState: currentLifecycleMasterState, brandId: brandInfo.id, storeName, endMonth: selectedDateYearMonth })), [baseVisibleStores, currentLifecycleMasterState, brandInfo.id, selectedDateYearMonth]);
+
   const allAccessibleStoreOptions = useMemo(() => (
-    [...new Set(baseVisibleStores)]
+    [...new Set(periodVisibleStores)]
       .sort((a, b) => String(a).localeCompare(String(b), 'zh-Hant', { numeric: true, sensitivity: 'base' }))
       .map((storeCore) => `${brandPrefix}${storeCore}店`)
-  ), [baseVisibleStores, brandPrefix]);
+  ), [periodVisibleStores, brandPrefix]);
 
   const officialStoreCoreSet = useMemo(
     () => new Set((officialStores || []).map(cleanName).filter(Boolean)),
@@ -248,7 +251,7 @@ const DailyView = () => {
 
   const groupedStoresForFilter = useMemo(() => {
     const groups = {};
-    const availableSet = new Set(baseVisibleStores.map(s => `${brandPrefix}${s}店`));
+    const availableSet = new Set(periodVisibleStores.map(s => `${brandPrefix}${s}店`));
     sortManagersByOrgOrder(managers, null, managerOrder).forEach((mgrName) => {
         const rawStores = managers?.[mgrName] || [];
         const mgrValidStores = [];
@@ -259,7 +262,7 @@ const DailyView = () => {
         if (mgrValidStores.length > 0) groups[mgrName] = sortStoresByOrgOrder(managers, mgrValidStores, brandPrefix, managerOrder);
     });
     return groups;
-  }, [managers, managerOrder, baseVisibleStores, cleanName, brandPrefix]);
+  }, [managers, managerOrder, periodVisibleStores, cleanName, brandPrefix]);
 
   const availableStoresForDropdown = useMemo(() => {
     if ((userRole === 'manager' || userRole === 'store') && currentUser) return allAccessibleStoreOptions;
@@ -276,8 +279,8 @@ const DailyView = () => {
   const effectiveStores = useMemo(() => {
     if (selectedStore) return [cleanName(selectedStore)];
     if (selectedManager) return (groupedStoresForFilter[selectedManager] || []).map(cleanName).filter(Boolean);
-    return baseVisibleStores;
-  }, [baseVisibleStores, selectedStore, selectedManager, groupedStoresForFilter, cleanName]);
+    return periodVisibleStores;
+  }, [periodVisibleStores, selectedStore, selectedManager, groupedStoresForFilter, cleanName]);
 
   const dailyData = useMemo(() => {
     if (!lifecycleReady) {

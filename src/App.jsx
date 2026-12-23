@@ -705,7 +705,7 @@ const MONTHLY_DAILY_REPORT_DATA_VIEWS = new Set(["dashboard", "regional", "ranki
 // P2-A2.4B4：只有廣域 current-month store consumers 允許切到 store-month Projection。
 // Audit / Daily 維持 Raw SoT；Store Analysis 選定單店後也維持既有小範圍 Raw query。
 const CURRENT_STORE_MONTH_PROJECTION_VIEWS = new Set(["dashboard", "regional", "ranking", "store-analysis"]);
-const OPERATIONAL_FORMAL_LIFECYCLE_VIEWS = new Set(["dashboard", "regional", "ranking", "daily", "audit", "store-analysis", "annual"]);
+const OPERATIONAL_FORMAL_LIFECYCLE_VIEWS = new Set(["dashboard", "regional", "ranking", "daily", "audit", "store-analysis", "annual", "targets", "history"]);
 const HISTORICAL_SUMMARY_READINESS_RECOVERY_DELAY_MS = 10_000;
 // HistoryView also owns therapist history through the same scoped, user-triggered query flow.
 const MONTHLY_THERAPIST_REPORT_DATA_VIEWS = new Set(["audit"]);
@@ -5793,14 +5793,18 @@ export default function App() {
     permissionKey,
   }), [delegations, managers, storeAccounts, delegationDateKey]);
 
+  const operationsScopeViews = new Set(["dashboard", "regional", "ranking", "daily", "audit", "store-analysis", "annual"]);
   const visibleRawData = useMemo(() => {
     if (userRole === ROLES.TRAINER.id) return []; 
     if ((userRole === ROLES.STORE.id || userRole === ROLES.MANAGER.id) && currentUser) {
       const allowed = new Set((accessibleStores || []).map(normalizeStore).filter(Boolean));
-      return rawData.filter((d) => allowed.has(normalizeStore(d.storeName || d.store)));
+      return rawData.filter((d) => {
+        const store = d.storeName || d.store;
+        return allowed.has(normalizeStore(store)) && (!operationsScopeViews.has(activeView) || canEditStoreReport(store, "viewOperations"));
+      });
     }
     return rawData;
-  }, [rawData, userRole, currentUser, accessibleStores, normalizeStore]);
+  }, [rawData, userRole, currentUser, accessibleStores, normalizeStore, activeView, canEditStoreReport]);
 
 
   // ============================================================================
@@ -5828,7 +5832,7 @@ export default function App() {
       const allowed = new Set((accessibleStores || []).map(normalizeStore).filter(Boolean));
       const filteredManagers = {};
       Object.entries(managers || {}).forEach(([mgr, stores]) => {
-        const intersectingStores = (Array.isArray(stores) ? stores : []).filter((store) => allowed.has(normalizeStore(store)));
+        const intersectingStores = (Array.isArray(stores) ? stores : []).filter((store) => allowed.has(normalizeStore(store)) && (!operationsScopeViews.has(activeView) || canEditStoreReport(store, "viewOperations")));
         if (intersectingStores.length > 0) filteredManagers[mgr] = intersectingStores;
       });
       result = filteredManagers;
@@ -5840,7 +5844,7 @@ export default function App() {
        return filtered;
     }
     return result;
-  }, [managers, userRole, currentUser, activeView, normalizeStore, accessibleStores]);
+  }, [managers, userRole, currentUser, activeView, normalizeStore, accessibleStores, canEditStoreReport]);
 
   const visibleManagerOrder = useMemo(() => {
     const visibleKeys = Object.keys(visibleManagers || {});

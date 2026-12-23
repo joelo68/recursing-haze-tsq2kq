@@ -49,7 +49,7 @@ const StoreAnalysisView = () => {
     activeView,
     currentBrand,
     getCollectionPath,
-    accessibleStores = [], delegatedStores = [],
+    accessibleStores = [], delegatedStores = [], canEditStoreReport,
   } = useContext(AppContext);
 
   const [selectedManager, setSelectedManager] = useState("");
@@ -501,6 +501,8 @@ const StoreAnalysisView = () => {
       : []
   ), [currentDetailFormalAuthority?.eligibleStoreKeys, cleanStoreName]);
 
+  const operationStores = useMemo(() => (accessibleStores || []).filter(store => typeof canEditStoreReport !== "function" || canEditStoreReport(store, "viewOperations")), [accessibleStores, canEditStoreReport]);
+
   const availableStores = useMemo(() => {
     const safeManagers = managers || {};
     const formatStoreName = (storeName) => {
@@ -515,10 +517,10 @@ const StoreAnalysisView = () => {
         ? (safeManagers[selectedManager] || [])
         : targetBrandManagers.flatMap((manager) => safeManagers[manager] || []);
     } else if (userRole === "manager") {
-      sourceStores = accessibleStores || [];
+      sourceStores = operationStores;
     } else if (userRole === "store" && currentUser) {
-      sourceStores = (accessibleStores || []).length
-        ? accessibleStores
+      sourceStores = operationStores.length
+        ? operationStores
         : (currentUser.stores || (currentUser.storeName ? [currentUser.storeName] : []));
     }
 
@@ -530,7 +532,7 @@ const StoreAnalysisView = () => {
     );
   }, [
     selectedManager, managers, managerOrder, currentUser, userRole, brandPrefix,
-    targetBrandManagers, cleanStoreName, accessibleStores, formalEligibleStoreSet,
+    targetBrandManagers, cleanStoreName, operationStores, formalEligibleStoreSet,
   ]);
 
   useEffect(() => {
@@ -656,13 +658,13 @@ const StoreAnalysisView = () => {
   const regionMetrics = useMemo(() => {
     if (!isManagementRole || !analysisAllReports) return null;
     if (userRole === 'manager') {
-      const managementStores = (accessibleStores || []).map(cleanStoreName).filter(Boolean);
+      const managementStores = operationStores.map(cleanStoreName).filter(Boolean);
       return managementStores.length ? getAggregateData(managementStores) : null;
     }
     const targetManager = selectedManager;
     if (!targetManager) return null;
     return getAggregateData((managers[targetManager] || []).map(cleanStoreName));
-  }, [isManagementRole, selectedManager, userRole, analysisAllReports, managers, cleanStoreName, getAggregateData, accessibleStores]);
+  }, [isManagementRole, selectedManager, userRole, analysisAllReports, managers, cleanStoreName, getAggregateData, operationStores]);
 
   const storeMetrics = useMemo(() => {
     if (!selectedStore) return null;
@@ -835,7 +837,7 @@ const StoreAnalysisView = () => {
 
     let targetRawStores = [];
     if (userRole === 'manager' && currentUser) {
-      targetRawStores = accessibleStores || [];
+      targetRawStores = operationStores;
     } else if (userRole === 'director' || userRole === 'trainer') {
       targetRawStores = targetBrandManagers.flatMap((mgr) => safeManagers[mgr] || []);
     }
@@ -933,7 +935,7 @@ const StoreAnalysisView = () => {
     return { financialRisks, retentionRisks, salesRisks, evaluation };
   }, [
     rawData, userRole, currentUser, managers, isManagementRole, targetBrandManagers,
-    selectedYear, selectedMonth, cleanStoreName, brandId, accessibleStores,
+    selectedYear, selectedMonth, cleanStoreName, brandId, operationStores,
     currentDetailFormalAuthority?.compatible, formalEligibleStoreSet, isBrandMatch,
     calculateHealthMetrics, currentBenchmarks, isHealthMetricBelowBenchmark,
   ]);

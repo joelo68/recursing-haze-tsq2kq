@@ -37,3 +37,31 @@ test('desktop filters remain on one row', async ({ page }) => {
   expect(Math.max(...tops)-Math.min(...tops)).toBeLessThan(5);
   expect(await filters.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
 });
+
+
+test('annual store selection excludes a store opening after the selected year', async ({ page }) => {
+  await page.goto('/e2e/index.html?case=annual-page&role=store&period=yes');
+  const select = page.locator('select').filter({ has: page.getByRole('option', { name: '全部管理門市' }) });
+  await expect(select).toContainText('CYJ測試店');
+  await expect(select).not.toContainText('CYJ示範店');
+});
+
+
+test('annual store selection includes the new store in its opening year', async ({ page }) => {
+  await page.goto('/e2e/index.html?case=annual-page&role=store&period=yes&year=2027');
+  const select = page.locator('select').filter({ has: page.getByRole('option', { name: '全部管理門市' }) });
+  await expect(select).toContainText('CYJ測試店');
+  await expect(select).toContainText('CYJ示範店');
+});
+
+
+for (const [year, expected] of [[2026, false], [2027, true]]) {
+  test(`manager only sees authorized delegated stores once eligible in ${year}`, async ({ page }) => {
+    await page.goto(`/e2e/index.html?case=annual-page&role=manager&period=yes&delegate=yes&year=${year}`);
+    const select = page.locator('select').filter({ has: page.getByRole('option', { name: '全區店家' }) });
+    await expect(select).toContainText('CYJ測試店');
+    if (expected) await expect(select).toContainText('CYJ示範店');
+    else await expect(select).not.toContainText('CYJ示範店');
+    await expect(select).not.toContainText('CYJ體驗店');
+  });
+}

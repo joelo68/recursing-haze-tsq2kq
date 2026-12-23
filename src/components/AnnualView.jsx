@@ -11,6 +11,7 @@ import { AppContext } from "../AppContext";
 import { sortManagerNames, sortStoreNames, sortManagersByOrgOrder, sortStoresByOrgOrder } from "../utils/helpers";
 import { ViewWrapper, Card, AsyncActionButton } from "./SharedUI";
 import SmartMonthPicker from "./SmartMonthPicker";
+import { storeExistsInPeriod } from "../utils/storePeriodVisibility.js";
 import { filterSystemExcludedStoreKeys } from "../utils/systemExclusion.js";
 import { resolveKpiPresentationLabel } from "../utils/kpiPresentation.js";
 import { annualChallengeTarget, annualChallengeAchievement } from "../utils/annualChallengeTargets.js";
@@ -84,7 +85,7 @@ const AnnualView = () => {
     currentBrand,
     getCollectionPath,
     systemExclusionState,
-    currentLifecycleMasterState,
+    currentLifecycleMasterState, accessibleStores = [], officialStores = [], delegatedStores = [], delegationAccess = {},
   } = useContext(AppContext);
 
   // ==========================================
@@ -267,13 +268,20 @@ const AnnualView = () => {
     let sourceStores = [];
     if (userRole === 'director' || userRole === 'trainer' || userRole === 'therapist') {
       sourceStores = Object.values(managers).flat();
-    } else if (userRole === 'manager' && currentUser) {
-      sourceStores = managers[currentUser.name] || [];
-    } else if (userRole === 'store' && currentUser) {
-      sourceStores = currentUser.stores || [currentUser.storeName];
+    } else if ((userRole === 'manager' || userRole === 'store') && currentUser) {
+      const hasProfile = Boolean(delegationAccess && (delegationAccess.role || delegationAccess.storePermissions || delegationAccess.accessibleStores));
+      const viewableDelegated = delegatedStores.filter(store => {
+        const permissions = delegationAccess?.storePermissions?.[cleanName(store)];
+        return permissions ? permissions.viewOperations === true : true;
+      });
+      sourceStores = hasProfile
+        ? [...officialStores, ...viewableDelegated]
+        : accessibleStores.length ? accessibleStores : userRole === 'manager'
+          ? managers[currentUser.name] || []
+          : currentUser.stores || [currentUser.storeName];
     }
-    return filterSystemExcludedStoreKeys(sourceStores, systemExclusionState, cleanName);
-  }, [userRole, currentUser, managers, systemExclusionState, cleanName]);
+    return filterSystemExcludedStoreKeys(sourceStores, systemExclusionState, cleanName).filter(storeName => storeExistsInPeriod({ lifecycleState: currentLifecycleMasterState, brandId: currentBrand?.id, storeName, endMonth: endMonthStr }));
+  }, [userRole, currentUser, managers, systemExclusionState, cleanName, currentLifecycleMasterState, currentBrand, endMonthStr, accessibleStores, officialStores, delegatedStores, delegationAccess]);
 
   const availableStoresForFilter = useMemo(() => {
     const uniqueStores = [...new Set(baseVisibleStores)];
@@ -309,10 +317,7 @@ const AnnualView = () => {
   }, [managers, managerOrder, availableStoresForFilter, cleanName, brandPrefix]);
 
   const availableStoresForDropdown = useMemo(() => {
-    if (userRole === 'store') return availableStoresForFilter;
-    if (userRole === 'manager' && currentUser) {
-         return groupedStoresForFilter[currentUser.name] || sortStoresByOrgOrder(managers, Object.values(groupedStoresForFilter).flat(), brandPrefix, managerOrder);
-    }
+    if (userRole === 'store' || userRole === 'manager') return availableStoresForFilter;
     if (selectedAnnualManager && groupedStoresForFilter[selectedAnnualManager]) {
         return groupedStoresForFilter[selectedAnnualManager];
     }
@@ -338,7 +343,7 @@ const AnnualView = () => {
     }
     if (selectedAnnualManager) {
       return filterSystemExcludedStoreKeys(
-        managers[selectedAnnualManager] || [],
+        (managers[selectedAnnualManager] || []).filter(store => baseVisibleStores.some(visible => cleanName(visible) === cleanName(store))),
         systemExclusionState,
         cleanName
       );

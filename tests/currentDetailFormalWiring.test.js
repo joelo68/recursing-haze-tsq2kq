@@ -12,7 +12,7 @@ const read = (relativePath) => fs.readFileSync(path.join(root, relativePath), "u
 
 test("Batch 7 extends the one view-scoped Store Lifecycle master listener to Annual without polling/per-store query", () => {
   const app = read("src/App.jsx");
-  assert.match(app, /OPERATIONAL_FORMAL_LIFECYCLE_VIEWS = new Set\(\["dashboard", "regional", "ranking", "daily", "audit", "store-analysis", "annual"\]\)/);
+  assert.match(app, /OPERATIONAL_FORMAL_LIFECYCLE_VIEWS = new Set\(\["dashboard", "regional", "ranking", "daily", "audit", "store-analysis", "annual", "targets", "history"\]\)/);
   assert.match(app, /doc\(getCollectionPath\("store_lifecycle"\), "master"\)/);
   assert.match(app, /store_lifecycle_master_operational/);
   assert.match(app, /shouldKeepCurrentLifecycleMasterLive/);

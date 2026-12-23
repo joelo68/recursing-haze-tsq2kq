@@ -1,5 +1,6 @@
 // src/hooks/useDashboardStats.js
 import { useState, useMemo, useContext, useEffect } from 'react';
+import { storeExistsInPeriod } from '../utils/storePeriodVisibility.js';
 import { AppContext } from '../AppContext';
 import { sortManagerNames, sortStoreNames, sortManagersByOrgOrder, sortStoresByOrgOrder } from "../utils/helpers";
 import { KPI_VALUE_STATUS, formalNetCash } from '../utils/kpiContracts.js';
@@ -289,8 +290,9 @@ export function useDashboardStats() {
       officialStores,
       systemExclusionState,
       normalizeStoreKey: cleanName,
-    });
+    }).filter(storeName => storeExistsInPeriod({ lifecycleState: currentLifecycleMasterState, brandId: brandInfo.id, storeName, endMonth: `${selectedYear}-${String(selectedMonth).padStart(2, "0")}` }));
   }, [
+    selectedYear, selectedMonth, currentLifecycleMasterState, brandInfo.id,
     userRole,
     currentUser,
     managers,
