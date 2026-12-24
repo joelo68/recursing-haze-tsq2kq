@@ -9,6 +9,7 @@ import { db, appId } from "../config/firebase";
 import { AppContext } from "../AppContext";
 import { ViewWrapper, Card } from "./SharedUI";
 import { formatNumber, sortManagerNames, sortStoreNames, sortManagersByOrgOrder, sortStoresByOrgOrder } from "../utils/helpers";
+import TargetNumberInput from "./TargetNumberInput";
 import { storeExistsInPeriod } from "../utils/storePeriodVisibility.js";
 import { KPI_VALUE_STATUS, validBaseTarget, validChallengeTarget } from "../utils/kpiContracts";
 
@@ -462,7 +463,7 @@ const TargetView = () => {
 
     setMonthTargets(prev => {
       const newData = [...prev];
-      newData[index] = { ...newData[index], [field]: formatNumber(rawValue), isDirty: true };
+      newData[index] = { ...newData[index], [field]: rawValue, isDirty: true };
       return newData;
     });
   };
@@ -760,11 +761,11 @@ const TargetView = () => {
                               <td className="py-2 px-2 align-middle">
                                 <div className="relative">
                                   <DollarSign size={14} className={`absolute left-3 top-3 ${disabled ? 'text-stone-300' : 'text-stone-400'}`} />
-                                  <input
+                                  <TargetNumberInput
                                     type="text"
                                     placeholder={disabled ? "-" : "未設定"}
                                     value={item.cashTarget}
-                                    onChange={(e) => handleInputChange(idx, 'cashTarget', e.target.value)}
+                                    onValueChange={(value) => handleInputChange(idx, 'cashTarget', value)}
                                     disabled={disabled}
                                     className={`w-full pl-8 pr-3 py-2 border rounded-lg font-mono font-bold outline-none transition-colors
                                       ${disabled
@@ -778,11 +779,11 @@ const TargetView = () => {
                               <td className="py-2 px-2 align-middle">
                                  <div className="relative">
                                   <CreditCard size={14} className={`absolute left-3 top-3 ${disabled ? 'text-stone-300' : 'text-stone-400'}`} />
-                                  <input
+                                  <TargetNumberInput
                                     type="text"
                                     placeholder={disabled ? "-" : "未設定"}
                                     value={item.accrualTarget}
-                                    onChange={(e) => handleInputChange(idx, 'accrualTarget', e.target.value)}
+                                    onValueChange={(value) => handleInputChange(idx, 'accrualTarget', value)}
                                     disabled={disabled}
                                     className={`w-full pl-8 pr-3 py-2 border rounded-lg font-mono font-bold outline-none transition-colors
                                       ${disabled
@@ -854,11 +855,11 @@ const TargetView = () => {
                                   <td className="py-2 px-2 align-middle">
                                      <div className="relative">
                                       <DollarSign size={14} className={`absolute left-3 top-3 ${disabled ? 'text-stone-300' : 'text-amber-500'}`} />
-                                      <input
+                                      <TargetNumberInput
                                         type="text"
                                         placeholder={disabled ? "-" : "輸入挑戰現金..."}
                                         value={item.challengeCashTarget}
-                                        onChange={(e) => handleInputChange(idx, 'challengeCashTarget', e.target.value)}
+                                        onValueChange={(value) => handleInputChange(idx, 'challengeCashTarget', value)}
                                         disabled={disabled}
                                         className={`w-full pl-8 pr-3 py-2 border rounded-lg font-mono font-bold outline-none transition-colors
                                           ${disabled
@@ -872,11 +873,11 @@ const TargetView = () => {
                                   <td className="py-2 px-2 align-middle">
                                      <div className="relative">
                                       <CreditCard size={14} className={`absolute left-3 top-3 ${disabled ? 'text-stone-300' : 'text-amber-500'}`} />
-                                      <input
+                                      <TargetNumberInput
                                         type="text"
                                         placeholder={disabled ? "-" : "輸入挑戰權責..."}
                                         value={item.challengeAccrualTarget}
-                                        onChange={(e) => handleInputChange(idx, 'challengeAccrualTarget', e.target.value)}
+                                        onValueChange={(value) => handleInputChange(idx, 'challengeAccrualTarget', value)}
                                         disabled={disabled}
                                         className={`w-full pl-8 pr-3 py-2 border rounded-lg font-mono font-bold outline-none transition-colors
                                           ${disabled
@@ -977,12 +978,12 @@ const TargetView = () => {
                           <label className="text-xs font-bold text-stone-400 mb-1 block flex items-center gap-1">
                             <DollarSign size={12}/> 現金目標
                           </label>
-                          <input
+                          <TargetNumberInput
                             type="text"
                             inputMode="numeric" 
                             placeholder={disabled ? "-" : "未設定"}
                             value={item.cashTarget}
-                            onChange={(e) => handleInputChange(idx, 'cashTarget', e.target.value)}
+                            onValueChange={(value) => handleInputChange(idx, 'cashTarget', value)}
                             disabled={disabled}
                             className={`w-full p-2.5 border-2 rounded-xl font-bold outline-none transition-all text-sm
                               ${disabled
@@ -996,12 +997,12 @@ const TargetView = () => {
                           <label className="text-xs font-bold text-stone-400 mb-1 block flex items-center gap-1">
                             <CreditCard size={12}/> 權責目標
                           </label>
-                          <input
+                          <TargetNumberInput
                             type="text"
                             inputMode="numeric" 
                             placeholder={disabled ? "-" : "未設定"}
                             value={item.accrualTarget}
-                            onChange={(e) => handleInputChange(idx, 'accrualTarget', e.target.value)}
+                            onValueChange={(value) => handleInputChange(idx, 'accrualTarget', value)}
                             disabled={disabled}
                             className={`w-full p-2.5 border-2 rounded-xl font-bold outline-none transition-all text-sm
                               ${disabled
@@ -1040,12 +1041,12 @@ const TargetView = () => {
                            </h5>
                            <div className="grid grid-cols-2 gap-3">
                              <div>
-                                <input
+                                <TargetNumberInput
                                   type="text"
                                   inputMode="numeric" 
                                   placeholder={disabled ? "-" : "現金..."}
                                   value={item.challengeCashTarget}
-                                  onChange={(e) => handleInputChange(idx, 'challengeCashTarget', e.target.value)}
+                                  onValueChange={(value) => handleInputChange(idx, 'challengeCashTarget', value)}
                                   disabled={disabled}
                                   className={`w-full p-2 border-2 rounded-xl font-bold outline-none transition-all text-sm
                                     ${disabled
@@ -1056,12 +1057,12 @@ const TargetView = () => {
                                 />
                              </div>
                              <div>
-                                <input
+                                <TargetNumberInput
                                   type="text"
                                   inputMode="numeric" 
                                   placeholder={disabled ? "-" : "權責..."}
                                   value={item.challengeAccrualTarget}
-                                  onChange={(e) => handleInputChange(idx, 'challengeAccrualTarget', e.target.value)}
+                                  onValueChange={(value) => handleInputChange(idx, 'challengeAccrualTarget', value)}
                                   disabled={disabled}
                                   className={`w-full p-2 border-2 rounded-xl font-bold outline-none transition-all text-sm
                                     ${disabled

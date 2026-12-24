@@ -12,6 +12,7 @@ import TherapistManagerView from "../src/components/TherapistManagerView";
 import TherapistAnnualPanel from "../src/components/TherapistAnnualPanel";
 import AnnualPage from "../src/components/AnnualPage";
 import TargetView from "../src/components/TargetView";
+import TargetNumberInput from "../src/components/TargetNumberInput";
 
 const AnnualPanelHarness = () => {
   const params = new URLSearchParams(window.location.search);
@@ -50,6 +51,11 @@ const StoreTargetPeriodHarness = () => {
     showToast: () => {}, logActivity: () => {}, getCollectionPath: () => null,
   }), []);
   return <AppContext.Provider value={value}><TargetView /></AppContext.Provider>;
+};
+
+const TargetNumberHarness = () => {
+  const [values, setValues] = useState({cashTarget:'', accrualTarget:'', challengeCashTarget:'', challengeAccrualTarget:''});
+  return <div>{Object.keys(values).map(key => <label key={key}>{key}<TargetNumberInput aria-label={key} value={values[key]} onValueChange={value => setValues(old => ({...old, [key]:value}))} /></label>)}<output data-testid="values">{JSON.stringify(values)}</output></div>;
 };
 
 const loginDirectory = {
@@ -511,6 +517,7 @@ const Harness = () => {
   if (testCase === "health") return <HealthHarness />;
   if (testCase === "annual-panel") return <AnnualPanelHarness />;
   if (testCase === "annual-reward") return <AnnualRewardHarness />;
+  if (testCase === "target-number") return <TargetNumberHarness />;
   if (testCase === "store-target-period") return <StoreTargetPeriodHarness />;
   if (testCase === "annual-page") return <AnnualPageHarness />;
   return <LoginHarness />;
