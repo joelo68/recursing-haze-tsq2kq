@@ -7,6 +7,7 @@ import { KPI_VALUE_STATUS, formalNetCash } from '../utils/kpiContracts.js';
 import {
   DASHBOARD_LIVE_RANKING_SEMANTICS,
   buildDashboardLiveRanking,
+  buildHistoricalRevenueRanks,
 } from '../utils/dashboardLiveRanking.js';
 import {
   buildDashboardProjectionFromModel,
@@ -1315,6 +1316,7 @@ export function useDashboardStats() {
     // rank denominator only uses formalRankEligibleStoreCount.
     const formalRanks = Array.isArray(summary.formalStoreRankings) ? summary.formalStoreRankings : [];
     const formalRankEligibleStoreCount = Number(summary.formalRankEligibleStoreCount || formalRanks.length || 0);
+    const revenueRankByRow = buildHistoricalRevenueRanks(formalRanks, (row) => cleanName(getSummaryStoreName(row)));
     const myCores = (effectiveStores || []).map(cleanName).filter(Boolean);
     const myCoreSet = new Set(myCores);
     const summaryStores = normalizeSummaryStores(summary.stores || {});
@@ -1341,6 +1343,8 @@ export function useDashboardStats() {
           storeName: s.displayName || sourceStore.displayName || `${cleanName(getSummaryStoreName(s))}店`,
           rank,
           totalStores: formalRankEligibleStoreCount,
+          revenueRank: revenueRankByRow.get(s) || null,
+          revenueRankCount: revenueRankByRow.size,
           actual,
           target,
           rate,
@@ -1766,6 +1770,8 @@ export function useDashboardStats() {
         rank,
         totalStores,
         scopeStoreCount,
+        revenueRank: row.dashboardLiveCashRevenueRank,
+        revenueRankCount: row.dashboardLiveCashRevenueRankCount,
         actual: row.formalNetCash,
         actualStatus: row.formalNetCashStatus,
         target,

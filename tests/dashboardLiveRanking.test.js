@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import {
   DASHBOARD_LIVE_RANKING_SEMANTICS,
   buildDashboardLiveRanking,
+  buildHistoricalRevenueRanks,
   getDashboardLiveRankEligibility,
 } from "../src/utils/dashboardLiveRanking.js";
 import { KPI_VALUE_STATUS } from "../src/utils/kpiContracts.js";
@@ -128,7 +129,7 @@ test("StorePerformance uses scope count for layout/count and exposes partial-rep
   assert.match(view, /可即時排名/);
   assert.match(view, /回報未完整/);
   assert.match(view, /暫不排名/);
-  assert.match(view, /dashboardLiveRankEligible === false \? "—" : store\.rank/);
+  assert.match(view, /rank == null \? "—" : store\.rank/);
   assert.doesNotMatch(view, /目前顯示店家數/);
 });
 
@@ -187,4 +188,30 @@ test("Dashboard current-month store presentation ranks against full brand author
     /rows:\s*scopedRows/,
     "consumer must never rank only the viewer-scoped rows"
   );
+});
+
+
+test("revenue ranks preserve the achievement ranking population and full authorised scope", () => {
+  const result = buildDashboardLiveRanking({ rows: [
+    row({ storeKey: "A", formalNetCash: 100, cashAchievement: 50 }),
+    row({ storeKey: "B", formalNetCash: 250, cashTarget: null, cashTargetStatus: KPI_VALUE_STATUS.TARGET_NOT_SET, cashAchievement: null }),
+    row({ storeKey: "C", formalNetCash: null, formalNetCashStatus: "DATA_INCOMPLETE" }),
+    row({ storeKey: "D", formalNetCash: 999, formalScopeEligible: false }),
+  ] });
+  const byKey = Object.fromEntries(result.rows.map((item) => [item.storeKey, item]));
+  assert.equal(byKey.B.dashboardLiveCashRevenueRank, null);
+  assert.equal(byKey.B.dashboardLiveCashAchievementRank, null);
+  assert.equal(byKey.A.dashboardLiveCashRevenueRank, 1);
+  assert.equal(byKey.C.dashboardLiveCashRevenueRank, null);
+  assert.equal(byKey.A.dashboardLiveCashRevenueRankCount, 1);
+  assert.equal(byKey.D, undefined);
+});
+
+
+test("historical revenue ranks are established before delegated and store presentation filters", () => {
+  const rows = [{store: "A", formalNetCash: 100}, {store: "B", formalNetCash: 300}, {store: "C", formalNetCash: 200}];
+  const ranks = buildHistoricalRevenueRanks(rows);
+  assert.deepEqual(rows.map((row) => ranks.get(row)), [3, 1, 2]);
+  assert.deepEqual(rows.filter((row) => ["A", "C"].includes(row.store)).map((row) => ranks.get(row)), [3, 2]);
+  assert.equal(ranks.get(rows[0]), 3);
 });
