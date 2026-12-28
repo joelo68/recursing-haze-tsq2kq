@@ -14,6 +14,7 @@ import { resolveKpiPresentationLabel } from "../utils/kpiPresentation.js";
 
 const StorePerformanceView = ({ dashboardStats, myStoreRankings, brandInfo }) => {
   const { fmtMoney, fmtNum, targets, userRole } = useContext(AppContext);
+  const [rankingSort, setRankingSort] = useState("achievement");
   const [isProjectionDrawerMounted, setProjectionDrawerMounted] = useState(false);
   const [isProjectionDrawerClosing, setProjectionDrawerClosing] = useState(false);
 
@@ -130,6 +131,13 @@ const StorePerformanceView = ({ dashboardStats, myStoreRankings, brandInfo }) =>
     : myStoreRankings.filter((store) => isFiniteKpi(store?.rate));
   const rankingEligibleStoreCount = rankingEligibleRows.length;
   const isSmallStoreRanking = rankingScopeStoreCount > 0 && rankingScopeStoreCount <= 6;
+  const displayedRankings = rankingSort === "revenue"
+    ? myStoreRankings.map((store) => ({ ...store, rank: store.revenueRank, totalStores: store.revenueRankCount }))
+      .sort((a, b) => (a.rank || Infinity) - (b.rank || Infinity))
+    : myStoreRankings;
+  const displayedEligibleCount = rankingSort === "revenue"
+    ? Number(myStoreRankings[0]?.revenueRankCount || 0) : rankingEligibleStoreCount;
+
 
   const getProgressStatusMeta = (store = {}) => {
     if (isDashboardLiveRanking && store?.dashboardLiveRankEligible !== true) {
@@ -866,7 +874,7 @@ const StorePerformanceView = ({ dashboardStats, myStoreRankings, brandInfo }) =>
                 <p className="text-[10px] text-amber-100 font-bold uppercase">目前店家數</p>
                 <p className="text-2xl font-mono font-bold text-white">{rankingScopeStoreCount}</p>
                 {isDashboardLiveRanking && (
-                  <p className="mt-0.5 text-[9px] font-bold text-amber-100">可即時排名 {rankingEligibleStoreCount}</p>
+                  <p className="mt-0.5 text-[9px] font-bold text-amber-100">可即時排名 {displayedEligibleCount}</p>
                 )}
               </div>
               {isSmallStoreRanking && (
@@ -882,6 +890,17 @@ const StorePerformanceView = ({ dashboardStats, myStoreRankings, brandInfo }) =>
                 </>
               )}
             </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 px-4 pt-4 sm:px-6" role="group" aria-label="排行排序方式">
+            <span className="mr-1 text-xs font-bold text-stone-500">排序方式</span>
+            {[ ["achievement", "達成率"], ["revenue", "目前業績"] ].map(([value, label]) => (
+              <button key={value} type="button" aria-pressed={rankingSort === value} onClick={() => setRankingSort(value)}
+                className={`rounded-xl px-4 py-2 text-sm font-bold transition-colors ${rankingSort === value ? "bg-amber-100 text-amber-800" : "bg-stone-100 text-stone-600 hover:bg-amber-50"}`}>
+                {label}
+              </button>
+            ))}
+            <span className="text-xs text-stone-400">由高至低</span>
           </div>
 
           {isSmallStoreRanking ? (
@@ -904,7 +923,7 @@ const StorePerformanceView = ({ dashboardStats, myStoreRankings, brandInfo }) =>
               </div>
 
               <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                {myStoreRankings.map((store) => {
+                {displayedRankings.map((store) => {
                   const progressMeta = getProgressStatusMeta(store);
                   const regionalAttention = getRegionalAttentionMeta(store, progressMeta);
                   const gap = Number(store.actual || 0) - Number(store.target || 0);
@@ -915,12 +934,13 @@ const StorePerformanceView = ({ dashboardStats, myStoreRankings, brandInfo }) =>
                       <div className="mb-4 flex items-start justify-between gap-3">
                         <div className="flex min-w-0 items-center gap-3">
                           <span className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-sm font-black ${store.rank === 1 ? "bg-amber-100 text-amber-700" : store.rank === 2 ? "bg-stone-200 text-stone-600" : store.rank === 3 ? "bg-orange-100 text-orange-700" : "bg-stone-50 text-stone-400"}`}>
-                            {store.dashboardLiveRankEligible === false ? "—" : store.rank}
+                            {store.rank == null ? "—" : store.rank}
                           </span>
                           <div className="min-w-0">
                             <div className="flex flex-wrap items-center gap-2">
                               <h4 className="truncate text-base font-black text-stone-700">{store.storeName}</h4>
                               <span className={`rounded-full border px-2 py-0.5 text-[10px] font-black ${progressMeta.className}`}>{progressMeta.label}</span>
+                              {progressMeta.key === "achieved" && <span aria-hidden="true" className="text-sm">🎉</span>}
                               {store.reportingIncomplete && store.dashboardLiveRankEligible === true && (
                                 <span className="rounded-full border border-amber-100 bg-amber-50 px-2 py-0.5 text-[10px] font-black text-amber-700">
                                   回報未完整
@@ -938,9 +958,9 @@ const StorePerformanceView = ({ dashboardStats, myStoreRankings, brandInfo }) =>
                               )}
                             </div>
                             <p className="mt-1 text-[11px] font-bold text-stone-400">
-                              {store.dashboardLiveRankEligible === false
+                              {store.rank == null
                                 ? "暫不排名"
-                                : `${isDashboardLiveRanking ? "即時排名" : "全區排名"} No.${store.rank} / ${store.totalStores || rankingEligibleStoreCount}`}
+                                : `${isDashboardLiveRanking ? "即時排名" : "全區排名"} No.${store.rank} / ${store.totalStores || displayedEligibleCount}`}
                             </p>
                           </div>
                         </div>
@@ -967,7 +987,7 @@ const StorePerformanceView = ({ dashboardStats, myStoreRankings, brandInfo }) =>
                         {store.dashboardLiveRankEligible === false ? (
                           <div className="col-span-2 rounded-2xl bg-stone-50 px-3 py-2">
                             <div className="flex items-center justify-between gap-3">
-                              <p className="text-[10px] font-black text-stone-500">排名狀態</p>
+                              <p className="text-[10px] font-black text-stone-500">達成狀態</p>
                               <p className="text-xs font-black text-stone-500">{store.dashboardLiveRankLabel || "暫不排名"}</p>
                             </div>
                           </div>
@@ -998,14 +1018,14 @@ const StorePerformanceView = ({ dashboardStats, myStoreRankings, brandInfo }) =>
                   </tr>
                 </thead>
                 <tbody>
-                  {myStoreRankings.map((store) => {
+                  {displayedRankings.map((store) => {
                     const progressMeta = getProgressStatusMeta(store);
                     const regionalAttention = getRegionalAttentionMeta(store, progressMeta);
 
                     return (
                       <tr key={store.storeName} className={`group transition-colors border-b last:border-0 border-stone-50 ${regionalAttention.needsRegionalAttention ? "bg-rose-50 hover:bg-rose-100" : "hover:bg-stone-50" }`}>
                         <td className="p-3 sm:p-4 text-center">
-                          <span className={`inline-flex items-center justify-center w-6 h-6 sm:w-8 sm:h-8 rounded-full text-xs font-bold ${store.rank === 1 ? "bg-amber-100 text-amber-700" : store.rank === 2 ? "bg-stone-200 text-stone-600" : store.rank === 3 ? "bg-orange-100 text-orange-700" : "bg-stone-50 text-stone-400"}`}>{store.dashboardLiveRankEligible === false ? "—" : store.rank}</span>
+                          <span className={`inline-flex items-center justify-center w-6 h-6 sm:w-8 sm:h-8 rounded-full text-xs font-bold ${store.rank === 1 ? "bg-amber-100 text-amber-700" : store.rank === 2 ? "bg-stone-200 text-stone-600" : store.rank === 3 ? "bg-orange-100 text-orange-700" : "bg-stone-50 text-stone-400"}`}>{store.rank == null ? "—" : store.rank}</span>
                         </td>
                         <td className="p-3 sm:p-4">
                           <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-2">
@@ -1014,6 +1034,7 @@ const StorePerformanceView = ({ dashboardStats, myStoreRankings, brandInfo }) =>
                               {progressMeta.key === "attention" && <AlertTriangle size={10} />}
                               <span className="hidden sm:inline">{progressMeta.label}</span>
                             </span>
+                            {progressMeta.key === "achieved" && <span aria-hidden="true" className="text-sm">🎉</span>}
                             {store.reportingIncomplete && store.dashboardLiveRankEligible === true && (
                               <span className="w-fit text-[10px] font-bold px-1.5 py-0.5 rounded border border-amber-100 bg-amber-50 text-amber-700">
                                 <span className="sm:hidden">缺報</span>

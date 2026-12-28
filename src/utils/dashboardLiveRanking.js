@@ -89,6 +89,10 @@ export const buildDashboardLiveRanking = ({
       return String(a.storeKey).localeCompare(String(b.storeKey), "zh-Hant");
     });
 
+  // Keep the existing rankable population for both ordering modes.
+  const revenueRankable = scopedRows.filter((item) => item.eligibility.eligible).sort((a, b) => b.row.formalNetCash - a.row.formalNetCash || String(a.storeKey).localeCompare(String(b.storeKey), "zh-Hant"));
+  const revenueRankByStore = new Map(revenueRankable.map((item, index) => [item.storeKey, index + 1]));
+
   const rankByStore = new Map();
   rankable.forEach((item, index) => {
     rankByStore.set(item.storeKey, index + 1);
@@ -105,6 +109,8 @@ export const buildDashboardLiveRanking = ({
       dashboardLiveRankLabel: item.eligibility.label,
       reportingIncomplete: item.eligibility.reportingIncomplete === true,
       dashboardLiveCashAchievementRank: rankByStore.get(item.storeKey) || null,
+      dashboardLiveCashRevenueRank: revenueRankByStore.get(item.storeKey) || null,
+      dashboardLiveCashRevenueRankCount: revenueRankable.length,
       dashboardLiveRankEligibleStoreCount: liveRankEligibleStoreCount,
       dashboardLiveScopeStoreCount: scopeStoreCount,
       __scopeIndex: item.scopeIndex,
@@ -125,4 +131,13 @@ export const buildDashboardLiveRanking = ({
     liveRankEligibleStoreCount,
     rows: resultRows,
   };
+};
+
+// Historical summaries already contain the authorised, rankable brand population.
+export const buildHistoricalRevenueRanks = (rows = [], getKey = (row) => row?.store || "") => {
+  const sorted = (Array.isArray(rows) ? rows : [])
+    .filter((row) => row?.formalNetCash != null && Number.isFinite(Number(row.formalNetCash)))
+    .slice().sort((a, b) => Number(b.formalNetCash) - Number(a.formalNetCash) ||
+      String(getKey(a)).localeCompare(String(getKey(b)), "zh-Hant"));
+  return new Map(sorted.map((row, index) => [row, index + 1]));
 };

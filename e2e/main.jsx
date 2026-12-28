@@ -13,6 +13,19 @@ import TherapistAnnualPanel from "../src/components/TherapistAnnualPanel";
 import AnnualPage from "../src/components/AnnualPage";
 import TargetView from "../src/components/TargetView";
 import TargetNumberInput from "../src/components/TargetNumberInput";
+import StorePerformanceView from "../src/components/StorePerformanceView";
+import { buildDashboardLiveRanking } from "../src/utils/dashboardLiveRanking";
+
+const StoreRankingHarness = () => {
+  const params = new URLSearchParams(window.location.search);
+  const role = params.get("role") || "director";
+  const historical = params.get("period") === "historical";
+  const raw = Array.from({length: 7}, (_, i) => ({storeKey: `測試${i+1}`, formalScopeEligible:true, reportingStatus:"DATA_COMPLETE", formalNetCash: (i+1)*100, formalNetCashStatus:"VALID", cashTarget: 1000, cashTargetStatus:"VALID", cashAchievement: 70-i*10, cashAchievementStatus:"VALID"}));
+  const all = buildDashboardLiveRanking({rows:raw}).rows.map(r => ({storeName:r.storeKey, rank:r.dashboardLiveCashAchievementRank, revenueRank:r.dashboardLiveCashRevenueRank, revenueRankCount:7, totalStores:7, scopeStoreCount:7, actual:r.formalNetCash, target:r.cashTarget, rate:r.cashAchievement, dashboardLiveRankEligible:true, rankingSemantics: historical ? "formal_cash_achievement" : "dashboard-live-cash-achievement-v1"}));
+  const visible = role === "store" ? all.filter(r=>r.storeName === "測試1") : role === "manager" ? all.filter(r=>["測試1", "測試7"].includes(r.storeName)) : all;
+  const context = {userRole:role, targets:{}, fmtMoney:n=>`$${Number(n||0).toLocaleString()}`, fmtNum:n=>String(n||0)};
+  return <AppContext.Provider value={context}><StorePerformanceView dashboardStats={{grandTotal:{},dailyTotals:[],totalAchievement:50,daysPassed:10,daysInMonth:30}} myStoreRankings={visible} brandInfo={{name:"測試品牌"}} /></AppContext.Provider>;
+};
 
 const AnnualPanelHarness = () => {
   const params = new URLSearchParams(window.location.search);
@@ -510,6 +523,7 @@ const HealthHarness = () => {
 const Harness = () => {
   const testCase = new URLSearchParams(window.location.search).get("case") || "login";
 
+  if (testCase === "store-ranking") return <StoreRankingHarness />;
   if (testCase === "navigation") return <NavigationHarness />;
   if (testCase === "save") return <SaveHarness />;
   if (testCase === "trainer-therapist") return <TrainerTherapistHarness />;
