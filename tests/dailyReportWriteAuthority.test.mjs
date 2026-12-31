@@ -353,3 +353,46 @@ test("writer applies trusted financial permission check on both prepare and subm
     assert.equal(res.body.code, "financial_write_permission_denied");
   }
 });
+
+test("a historical date edit occupying the next day identity preserves the old report and safely accepts a backfill", async () => {
+  const oldId = "artifacts/default-app-id/public/data/daily_reports/2026-11-23_CYJ台北店";
+  const old = { date:"2026-11-22", storeName:"CYJ台北店", brandId:"cyj", cash: 31415 };
+  const env = makeEnv({initial:{[oldId]:old}});
+  const preflight = await prepare(env);
+  assert.equal(preflight.exists,false);
+  assert.equal(preflight.reportId,"2026-11-23_CYJ台北店__date_2026-11-23");
+  const saved = await submit(env,preflight);
+  assert.equal(saved.code,200);
+  assert.deepEqual(env.records.get(oldId),old);
+  const originalDay = await env.call({action:"prepare", operationalDate:"2026-11-22"});
+  assert.equal(originalDay.code,200);
+  assert.equal(originalDay.body.preflight.exists,true);
+  assert.equal(originalDay.body.preflight.reportId,"2026-11-23_CYJ台北店");
+  const again = await prepare(env);
+  assert.equal(again.exists,true);
+  assert.equal(again.reportId,preflight.reportId);
+  const retry = await submit(env,preflight);
+  assert.equal(retry.code,200);
+  assert.equal(retry.body.idempotent,true);
+});
+
+test("an occupied alternate report identity fails closed without changing either record", async () => {
+  const root="artifacts/default-app-id/public/data/daily_reports/";
+  const env=makeEnv({initial:{
+    [root+"2026-11-23_CYJ台北店"]:{date:"2026-11-22",storeName:"CYJ台北店"},
+    [root+"2026-11-23_CYJ台北店__date_2026-11-23"]:{date:"2026-11-21",storeName:"CYJ其他店"},
+  }});
+  const response=await env.call({action:"prepare"});
+  assert.equal(response.code,409);
+  assert.equal(response.body.code,"canonical_id_collision");
+  assert.equal(env.records.size,2);
+});
+
+test("a mismatched canonical record from a different brand is never treated as a safe historical edit", async () => {
+  const id="artifacts/default-app-id/public/data/daily_reports/2026-11-23_CYJ台北店";
+  const env=makeEnv({initial:{[id]:{date:"2026-11-22",storeName:"CYJ台北店",brandId:"anniu"}}});
+  const response=await env.call({action:"prepare"});
+  assert.equal(response.code,409);
+  assert.equal(response.body.code,"canonical_id_collision");
+  assert.equal(env.records.size,1);
+});
