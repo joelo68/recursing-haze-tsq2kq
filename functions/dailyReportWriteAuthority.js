@@ -114,7 +114,25 @@ async function getTarget({ db, brandId, storeId, operationalDate, transaction })
   const [snaps, canonicalSnap] = transaction
     ? await Promise.all([transaction.get(query), transaction.get(canonicalRef)])
     : await Promise.all([query.get(), canonicalRef.get()]);
-  const target = collectTarget({ snaps, canonicalSnap, brandId, storeId, operationalDate, canonicalId });
+  // Historical edits may change a report's date without changing its document
+  // identity. Keep that record untouched and use a deterministic alternative
+  // only when the occupied identity is demonstrably the same store and brand.
+  const occupied = canonicalSnap.exists ? canonicalSnap.data() || {} : null;
+  const occupiedDate = normalizedDate(occupied?.date);
+  const occupiedStore = occupied?.storeName || occupied?.store || "";
+  const occupiedBrand = detectStoreBrandFromName(occupiedStore);
+  const displacedSameStore = Boolean(occupied) && exactDate(occupiedDate) &&
+    occupiedDate !== operationalDate && normalizeDelegationStoreCore(occupiedStore) === storeId &&
+    (!occupied.brandId || text(occupied.brandId).toLowerCase() === brandId) &&
+    (!occupiedBrand || occupiedBrand === brandId);
+  let selectedId = canonicalId;
+  let selectedSnap = canonicalSnap;
+  if (displacedSameStore) {
+    selectedId = `${canonicalId}__date_${operationalDate}`;
+    const alternateRef = collection.doc(selectedId);
+    selectedSnap = transaction ? await transaction.get(alternateRef) : await alternateRef.get();
+  }
+  const target = collectTarget({ snaps, canonicalSnap: selectedSnap, brandId, storeId, operationalDate, canonicalId: selectedId });
   return { ...target, ref: collection.doc(target.id) };
 }
 
